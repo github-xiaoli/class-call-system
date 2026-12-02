@@ -3,9 +3,9 @@
     "version": "3.1.0",
     "channel": "stable",
     "url": "https://github.com/github-xiaoli/class-call-system/releases/download/v3.1.0/3.1.0.zip",
-    "size": 146286,
-    "sha256": "72d7ee12864855b5a740e9131d86329b2e3d2e874d60b79ae81df93e83067a30",
-    "notes": "3.1.0：主机名+PIN、班级监控、设备管理、原生界面、多通道升级（含安全策略收紧）",
+    "size": 168111,
+    "sha256": "3954ece4c9480bb0e52d4a65576617bf8acd1360c0c1f01bc0b7c3268325f649",
+    "notes": "3.1.0：单页切换不断线、设备管理需管理密码（服务端校验）、真实摄像头名称、记住摄像头/清晰度/帧率、托盘菜单、启动即申领设备标识码",
     "published": "2026-12-02"
   },
   "beta": {
