@@ -3,9 +3,9 @@
     "version": "3.1.0",
     "channel": "stable",
     "url": "https://github.com/github-xiaoli/class-call-system/releases/download/v3.1.0/3.1.0.zip",
-    "size": 537697626,
-    "sha256": "755dd5323bbf63cf05434aa394eecd09625d9a310cf05d7b4a3433ca6bb65bac",
-    "notes": "3.1.0：主界面还原、设备管理令牌持久化、手机远控快照链路",
+    "size": 537694458,
+    "sha256": "03e0d31c1a8d8cb97704bead78201d7028ebaa3bfc42516e4c87b5e8b4fa9902",
+    "notes": "3.1.0：设备管理免连接（直连云端）、托盘图标兜底、静默启动无黑窗、云端调用自动重试",
     "published": "2026-12-02"
   },
   "beta": {
