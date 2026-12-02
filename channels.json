@@ -3,9 +3,9 @@
     "version": "3.1.0",
     "channel": "stable",
     "url": "https://github.com/github-xiaoli/class-call-system/releases/download/v3.1.0/3.1.0.zip",
-    "size": 168111,
-    "sha256": "3954ece4c9480bb0e52d4a65576617bf8acd1360c0c1f01bc0b7c3268325f649",
-    "notes": "3.1.0：单页切换不断线、设备管理需管理密码（服务端校验）、真实摄像头名称、记住摄像头/清晰度/帧率、托盘菜单、启动即申领设备标识码",
+    "size": 169750,
+    "sha256": "6aa1ef50eccc190d85b77f63de7c604dff9d64ce9abd00d8328495a0b8a07c7e",
+    "notes": "3.1.0：设备管理密码由 CF 校验、设备表存 CF、启动进度只显示当前动作、主界面恢复原样、设备标识可导出 TXT",
     "published": "2026-12-02"
   },
   "beta": {
