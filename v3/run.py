@@ -19,6 +19,39 @@ ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
 
 
+def _ensure_stdio() -> None:
+    """用 pythonw.exe 启动时没有 stdout/stderr，print() 会直接抛异常把进程搞死。
+    这里把输出接到 data\\logs\\console.log，既安全又方便排查。"""
+    if sys.stdout is not None and sys.stderr is not None:
+        return
+    try:
+        logdir = ROOT / "data" / "logs"
+        logdir.mkdir(parents=True, exist_ok=True)
+        fh = open(logdir / "console.log", "a", encoding="utf-8", buffering=1)
+        if sys.stdout is None:
+            sys.stdout = fh
+        if sys.stderr is None:
+            sys.stderr = fh
+    except Exception:  # noqa: BLE001
+        class _Sink:
+            def write(self, *_a, **_k):
+                return 0
+
+            def flush(self):
+                pass
+
+            def isatty(self):
+                return False
+
+        if sys.stdout is None:
+            sys.stdout = _Sink()
+        if sys.stderr is None:
+            sys.stderr = _Sink()
+
+
+_ensure_stdio()
+
+
 def _child() -> int:
     """真正跑 Web 服务的子进程。启动过程会一步步显示进度。"""
     from core import netif
@@ -215,10 +248,20 @@ def _child() -> int:
             pass
     return 0
 
+def _pythonw() -> str:
+    """优先用 pythonw.exe：带窗口的 python.exe 会在屏幕上留一个黑框。"""
+    exe = Path(sys.executable)
+    cand = exe.with_name("pythonw.exe")
+    return str(cand if cand.exists() else exe)
+
+
 def _supervise() -> int:
     code = 0
     while True:
-        child = subprocess.call([sys.executable, str(ROOT / "run.py"), "--child"])
+        child = subprocess.call(
+            [_pythonw(), str(ROOT / "run.py"), "--child"],
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
         if child == 3:  # 页面上点了「重启软件」
             print("\n[看门狗] 收到重启请求，2 秒后重新启动…")
             time.sleep(2)

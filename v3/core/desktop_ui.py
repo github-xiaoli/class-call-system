@@ -21,6 +21,7 @@ import math
 import os
 import queue
 import threading
+import sys
 import time
 
 try:
@@ -33,6 +34,7 @@ except Exception:  # noqa: BLE001  （非 Windows / 没装 pywin32）
     HAS_WIN32 = False
 
 APP_TITLE = "班级叫号器"
+NOTIFYICON_VERSION_4 = 4
 FACE = "微软雅黑"
 
 # ---------------------------------------------------------------- 09 公共辅助
@@ -898,14 +900,29 @@ class DesktopUI:
         self._tray_hwnd = win32gui.CreateWindowEx(
             0, "CQTTrayClass", APP_TITLE, win32con.WS_POPUP, 0, 0, 0, 0, 0, 0, hinst, None,
         )
+        # 图标：先试项目自己的 ico；取不到就用系统的「应用程序」图标兜底，
+        # 以前直接用 LoadImage 的返回值，一旦是 0 就整个托盘没图标。
         ico = _ensure_ico(self.data_dir)
-        try:
-            self._hicon = win32gui.LoadImage(
-                0, ico, win32con.IMAGE_ICON, 0, 0,
-                win32con.LR_LOADFROMFILE | win32con.LR_DEFAULTSIZE,
-            ) if ico else win32gui.LoadIcon(0, win32con.IDI_APPLICATION)
-        except Exception:  # noqa: BLE001
-            self._hicon = win32gui.LoadIcon(0, win32con.IDI_APPLICATION)
+        self._hicon = 0
+        for attempt in ("file", "python", "system"):
+            try:
+                if attempt == "file" and ico:
+                    self._hicon = win32gui.LoadImage(
+                        0, ico, win32con.IMAGE_ICON, 0, 0,
+                        win32con.LR_LOADFROMFILE | win32con.LR_DEFAULTSIZE,
+                    )
+                elif attempt == "python":
+                    small, large = win32gui.ExtractIconEx(sys.executable, 0)[:2]
+                    self._hicon = large[0] if large else (small[0] if small else 0)
+                else:
+                    self._hicon = win32gui.LoadIcon(0, win32con.IDI_APPLICATION)
+            except Exception:  # noqa: BLE001
+                self._hicon = 0
+            if self._hicon:
+                print("[托盘] 图标已载入（%s）" % attempt, flush=True)
+                break
+        if not self._hicon:
+            print("[托盘] 图标载入失败，托盘可能看不见", flush=True)
         tip = APP_TITLE
         try:
             from .config import CONFIG
@@ -917,9 +934,12 @@ class DesktopUI:
         nid = (self._tray_hwnd, 0, win32gui.NIF_ICON | win32gui.NIF_MESSAGE | win32gui.NIF_TIP,
                TRAY_MSG, self._hicon, tip)
         try:
-            win32gui.Shell_NotifyIcon(win32gui.NIM_ADD, nid)
-        except Exception:  # noqa: BLE001
-            pass
+            if not win32gui.Shell_NotifyIcon(win32gui.NIM_ADD, nid):
+                print("[托盘] Shell_NotifyIcon 失败（可能被系统策略禁用）", flush=True)
+            # Win7+ 需要声明版本，否则部分系统只显示旧式图标
+            win32gui.Shell_NotifyIcon(win32gui.NIM_SETVERSION, (self._tray_hwnd, 0, 4, NOTIFYICON_VERSION_4, 0, 0, ""))
+        except Exception as exc:  # noqa: BLE001
+            print("[托盘] 添加失败：%s" % exc, flush=True)
 
     def _tray_proc(self, hwnd, msg, wparam, lparam):
         if msg == TRAY_MSG:

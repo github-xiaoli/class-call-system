@@ -4,7 +4,13 @@
  * 没令牌一律 403（HTTP 和 P2P 走同一套）。
  */
 (() => {
-  const { $, api, toast, esc } = CC;
+  const { $, api, toast } = CC;
+  // CC 在不同版本里导出过不同的字段，esc 有可能没暴露出来，这里自带一份
+  const esc = CC.esc || function (v) {
+    return String(v == null ? "" : v).replace(/[&<>"']/g, (c) => ({
+      "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+    }[c]));
+  };
   const LS_TOK = "cc_admin_token";     // 存在 localStorage：2 小时内再进页面不用重输
   const LS_EXP = "cc_admin_exp";
   let list = [];
@@ -31,13 +37,55 @@
     localStorage.removeItem(LS_EXP);
   }
 
+  /* 设备表和管理密码都在 Cloudflare 上：这里直接连云端 REST，
+     不需要先跟教室电脑建立 P2P 连接。 */
+  function cloudBase() {
+    // config.js 里的 CC_SIGNAL 是 wss:// 的信令地址，取 HTTPS 的 REST 要换协议
+    let u = window.CC_SIGNAL || "https://signal.xhzx.qzz.io";
+    u = String(u).replace(/^wss:\/\//i, "https://").replace(/^ws:\/\//i, "http://");
+    if (!/^https?:\/\//i.test(u)) u = "https://" + u;
+    return u.replace(/\/+$/, "");
+  }
+  const CLOUD = cloudBase();
+
+  async function cloud(path, opts) {
+    const o = opts || {};
+    const headers = { "Content-Type": "application/json" };
+    if (o.token) headers["X-CC-Admin"] = o.token;
+    const resp = await fetch(CLOUD + path, {
+      method: o.method || (o.body ? "POST" : "GET"),
+      headers,
+      body: o.body ? JSON.stringify(o.body) : undefined,
+    });
+    let data = {};
+    try { data = await resp.json(); } catch (e) { /* 非 JSON */ }
+    if (!resp.ok || data.ok === false) {
+      const err = new Error(data.error || ("云端返回 " + resp.status));
+      err.code = data.code || (resp.status === 403 ? "need_admin" : "cloud_error");
+      throw err;
+    }
+    return data;
+  }
+
   async function guarded(cmd, payload) {
-    const body = Object.assign({}, payload || {}, { _admin: token() });
-    return api(cmd, body);
+    const t = token();
+    const body = payload || {};
+    switch (cmd) {
+      case "device.list":
+        return await cloud("/api/device/devices", { token: t });
+      case "device.add":
+        return await cloud("/api/device/devices/add", { token: t, body });
+      case "device.rename":
+        return await cloud("/api/device/devices/rename", { token: t, body });
+      case "device.delete":
+        return await cloud("/api/device/devices/delete", { token: t, body });
+      default:
+        return await api(cmd, Object.assign({}, body, { _admin: t }));
+    }
   }
 
   async function unlock(pw) {
-    const d = await api("admin.login", { password: pw });
+    const d = await cloud("/api/admin/login", { body: { password: pw } });
     saveToken(d.token, d.exp);
     return d.token;
   }
@@ -82,6 +130,28 @@
   }
 
   /* --------------------------------------------------------------- 列表 */
+  /** 本机身份：本机模式问本地接口；校外模式用「记住的那台设备」匹配 */
+  async function identity() {
+    let code = "", host = "", name = "";
+    if (!CC.state.remote) {
+      try {
+        const s = await api("status");
+        code = s.device_code || "";
+        host = s.hostname || "";
+        name = s.device_name || "";
+      } catch (e) { /* 拿不到就算了 */ }
+    }
+    if (!host && window.P2P && P2P.savedRoom) host = P2P.savedRoom() || "";
+    const hit = (list || []).find((x) => x.hostname && x.hostname === host);
+    if (hit) {
+      code = code || hit.code || "";
+      name = name || hit.name || "";
+      host = host || hit.hostname || "";
+      hit.is_self = true;
+    }
+    return { code, host, name };
+  }
+
   async function load() {
     let d;
     try {
@@ -93,11 +163,12 @@
       d = await guarded("device.list");
     }
     list = d.devices || [];
-    $("self-code").textContent = d.self_code || "—";
-    $("self-host").textContent = d.hostname || "—";
-    $("self-name").textContent = d.device_name || "—";
+    const me = await identity();
+    $("self-code").textContent = me.code || "—";
+    $("self-host").textContent = me.host || "—";
+    $("self-name").textContent = me.name || "—";
     const code = $("new-code");
-    if (code && !code.value) code.value = d.self_code || "";
+    if (code && !code.value) code.value = me.code || "";
     render();
   }
 
@@ -169,7 +240,7 @@
 
   async function reclaim() {
     try {
-      const d = await guarded("device.reclaim");
+      const d = await api("device.reclaim");
       toast("本机主机名：" + d.hostname);
       await load();
     } catch (e) { toast(e.message); }

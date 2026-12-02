@@ -13,6 +13,7 @@ import hashlib
 import json
 import os
 import socket
+import time
 import urllib.parse
 import urllib.error
 import urllib.request
@@ -108,6 +109,11 @@ class SignalAPI:
 
     def _call(self, path: str, body: dict | None = None, timeout: float = 20.0,
               token: str | None = None):
+        """调云端接口。
+
+        国内网络到 Cloudflare 的 TLS 握手偶发卡住（表现为 handshake timed out），
+        所以这里失败会自动重试 2 次，并把 connect 超时压短，免得一次卡 30 秒。
+        """
         url = self.base + path
         data = None
         headers = {"User-Agent": UA}
@@ -116,18 +122,24 @@ class SignalAPI:
         if body is not None:
             data = json.dumps(body, ensure_ascii=False).encode("utf-8")
             headers["Content-Type"] = "application/json"
-        req = urllib.request.Request(url, data=data, headers=headers,
-                                     method="POST" if body is not None else "GET")
-        try:
-            with urllib.request.urlopen(req, timeout=timeout) as resp:
-                return resp.status, json.loads(resp.read().decode("utf-8"))
-        except urllib.error.HTTPError as e:
+
+        last = (0, {"ok": False, "error": "未知错误"})
+        for attempt in range(3):
+            req = urllib.request.Request(url, data=data, headers=headers,
+                                         method="POST" if body is not None else "GET")
             try:
-                return e.code, json.loads(e.read().decode("utf-8"))
-            except Exception:  # noqa: BLE001
-                return e.code, {"ok": False, "error": "HTTP %s" % e.code}
-        except Exception as e:  # noqa: BLE001
-            return 0, {"ok": False, "error": str(e)}
+                with urllib.request.urlopen(req, timeout=timeout) as resp:
+                    return resp.status, json.loads(resp.read().decode("utf-8"))
+            except urllib.error.HTTPError as e:
+                try:
+                    return e.code, json.loads(e.read().decode("utf-8"))
+                except Exception:  # noqa: BLE001
+                    return e.code, {"ok": False, "error": "HTTP %s" % e.code}
+            except Exception as e:  # noqa: BLE001
+                last = (0, {"ok": False, "error": str(e)})
+                if attempt < 2:
+                    time.sleep(1.5 * (attempt + 1))
+        return last
 
     def claim(self, code: str, hostname: str, name: str) -> tuple[bool, str]:
         st, body = self._call(
