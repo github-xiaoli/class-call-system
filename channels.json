@@ -3,9 +3,9 @@
     "version": "3.1.0",
     "channel": "stable",
     "url": "https://github.com/github-xiaoli/class-call-system/releases/download/v3.1.0/3.1.0.zip",
-    "size": 537690882,
-    "sha256": "5eb8c3434fc5363d1afbd02c9acfaf2d7a450411dfbf0c5cc11cb33bec043347",
-    "notes": "3.1.0：手机远控可用（快照链路）、火箭进度条、设置页修复、托盘菜单去重、启动进度只显示当前动作",
+    "size": 537697626,
+    "sha256": "755dd5323bbf63cf05434aa394eecd09625d9a310cf05d7b4a3433ca6bb65bac",
+    "notes": "3.1.0：主界面还原、设备管理令牌持久化、手机远控快照链路",
     "published": "2026-12-02"
   },
   "beta": {
