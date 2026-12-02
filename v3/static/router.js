@@ -62,7 +62,6 @@ async function navigate(name, push) {
     const cls = (html.match(/<!--\s*cc-main-class:\s*([^\s]+)\s*-->/) || [])[1] || "page-wrap";
     view.className = cls;
     view.innerHTML = html.replace(/<!--\s*cc-main-class:[^>]*-->\s*/, "");
-    document.body.classList.toggle("fs", target === "index");
     document.title = (CC_PAGE_TITLES[target] || "班级叫号器") + " · 班级叫号器";
     const title = document.getElementById("cc-title");
     if (title) title.textContent = CC_PAGE_TITLES[target] || "班级叫号器";

@@ -10,41 +10,6 @@
 <link rel="stylesheet" href="/static/style.css?v={{ asset_v }}">
 <style>
 /* 单页外壳：切页只换 #cc-view 里的内容，P2P 连接不动 */
-body.fs { overflow: hidden; height: 100dvh; }
-body.fs .topbar { display: none; }
-body.fs #cc-view.layout {
-  height: 100dvh; max-width: none; margin: 0; padding: 8px 10px; box-sizing: border-box;
-  display: grid; grid-template-columns: 1.4fr 1fr; grid-template-rows: 1fr 1fr; gap: 10px;
-}
-body.fs .call-panel { grid-column: 1; grid-row: 1 / span 2; display: flex; flex-direction: column; gap: 6px; min-height: 0; }
-body.fs .student-panel { grid-column: 2; grid-row: 1; min-height: 0; overflow: auto; }
-body.fs .records-panel { grid-column: 2; grid-row: 2; min-height: 0; overflow: auto; }
-body.fs .panel { padding: 10px 12px; }
-body.fs .call-meta { font-size: 13px; }
-body.fs .banner { font-size: 13px; padding: 6px 10px; }
-body.fs .selected-line { padding: 4px 0; }
-body.fs .sel-number { font-size: 30px; }
-body.fs .call-controls { flex: 1; min-height: 0; gap: 12px; }
-body.fs .numpad-wrap { display: flex; flex-direction: column; min-height: 0; }
-body.fs .num-display { font-size: 26px; min-height: 42px; padding: 6px 12px; margin-bottom: 6px; }
-body.fs .numpad { flex: 1; grid-auto-rows: 1fr; gap: 6px; }
-body.fs .numpad button { font-size: 24px; padding: 0; }
-body.fs .call-side { gap: 8px; justify-content: flex-start; }
-body.fs .call-side .btn.big { padding: 16px; font-size: 22px; }
-body.fs .call-side .hint { display: none; }
-body.fs .msg-row { margin-top: 8px; gap: 8px; }
-body.fs .msg-row input { padding: 10px 12px; }
-@media (max-height: 620px) {
-  body.fs .numpad button { font-size: 19px; }
-  body.fs .num-display { font-size: 22px; min-height: 36px; }
-  body.fs .sel-number { font-size: 24px; }
-  body.fs .call-side .btn.big { padding: 12px; font-size: 19px; }
-}
-@media (max-width: 900px) {
-  body.fs #cc-view.layout { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
-  body.fs .call-panel { grid-column: 1; grid-row: 1; }
-  body.fs .student-panel, body.fs .records-panel { display: none; }
-}
 /* 顶栏 */
 .brand { position: absolute; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 9px; }
 .brand .brand-icon { width: 26px; height: 26px; border-radius: 7px; object-fit: contain; flex: none; }

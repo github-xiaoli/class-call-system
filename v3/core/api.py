@@ -276,39 +276,41 @@ def cmd_pin_unblock(ctx, payload=None) -> dict:
 
 # ------------------------------------------------------------ 管理密码（设备管理）
 def _need_admin(payload: dict) -> None:
-    """device.* 一律要管理令牌；令牌由服务端签发校验，前端藏东西不算数。"""
-    from .admin import ADMIN
-
-    token = str((payload or {}).get("_admin") or "")
-    if not ADMIN.check(token):
+    """device.* 要带管理令牌；**令牌由 Cloudflare 校验**（本机只转发，不自己判真伪）。"""
+    if not str((payload or {}).get("_admin") or ""):
         raise ApiError("需要管理密码", code="need_admin", status=403)
 
 
 def cmd_admin_login(ctx, payload) -> dict:
-    from .admin import ADMIN
+    """密码由 Cloudflare Worker 校验（本机不存密码）。"""
+    from .device import SignalAPI
 
-    pw = str(payload.get("password") or "")
-    if not ADMIN.verify(pw):
-        STORE.log("admin.login", "管理密码错误")
-        raise ApiError("管理密码不对", code="bad_admin", status=401)
-    STORE.log("admin.login", "管理密码验证通过")
-    return {"token": ADMIN.issue(), "ttl": 7200}
+    api_ = SignalAPI(str(CONFIG.get("signal_url") or ""))
+    st, body = api_.admin_login(str(payload.get("password") or ""))
+    if st == 200 and body.get("ok"):
+        STORE.log("admin.login", "管理密码验证通过（云端）")
+        return {"token": body.get("token", ""), "exp": body.get("exp", 0), "cloud": True}
+    STORE.log("admin.login", "管理密码错误（云端）")
+    msg = str(body.get("error") or "管理密码不对")
+    code = "need_admin" if st == 403 else "bad_admin"
+    raise ApiError(msg, code=code, status=st if st in (401, 429, 403) else 401)
 
 
 def cmd_admin_status(ctx, payload=None) -> dict:
-    from .admin import ADMIN
-
-    st = ADMIN.status()
-    st["password"] = ADMIN.plain() if ctx.get("local") else None
-    return st
+    """密码在云端，本机看不到明文；只告诉前端「由云端校验」。"""
+    return {"cloud": True, "password": None, "updated": "", "enabled": True}
 
 
 def cmd_admin_set(ctx, payload) -> dict:
-    from .admin import ADMIN
+    from .device import SignalAPI
 
-    pw = ADMIN.set_password(_need(payload, "password"))
-    STORE.log("admin.set", "管理密码已更新")
-    return {"password": pw}
+    api_ = SignalAPI(str(CONFIG.get("signal_url") or ""))
+    st, body = api_.admin_set(str(payload.get("_admin") or ""),
+                              str(_need(payload, "password")))
+    if st == 200 and body.get("ok"):
+        STORE.log("admin.set", "管理密码已更新（云端）")
+        return {"ok": True, "cloud": True}
+    raise ApiError(str(body.get("error") or "改密码失败"), code="bad_admin", status=400)
 
 
 # -------------------------------------------------------------------- devices
@@ -319,6 +321,73 @@ def cmd_device_self(ctx, payload=None) -> dict:
 
 
 def cmd_device_list(ctx, payload=None) -> dict:
+    from .device import SignalAPI, machine_code
+
+    api_ = SignalAPI(str(CONFIG.get("signal_url") or ""))
+    token = str((payload or {}).get("_admin") or "")
+    st, body = api_.devices(token)
+    if st != 200 or not body.get("ok"):
+        raise ApiError(str(body.get("error") or "读不到云端设备表"), code="need_admin", status=403)
+    self_code = str(CONFIG.get("device_code") or "") or machine_code()
+    rows = []
+    for d in body.get("devices", []):
+        rows.append({
+            "code": d.get("code", ""),
+            "hostname": d.get("hostname", ""),
+            "name": d.get("name", ""),
+            "is_self": d.get("code", "") == self_code,
+            "created": d.get("created", 0),
+        })
+    rows.sort(key=lambda r: (not r["is_self"], r["created"]))
+    return {"devices": rows, "self_code": self_code,
+            "hostname": CONFIG.get("hostname", ""), "device_name": CONFIG.get("device_name", "")}
+
+
+def cmd_device_add(ctx, payload) -> dict:
+    from .device import SignalAPI
+
+    api_ = SignalAPI(str(CONFIG.get("signal_url") or ""))
+    token = str(payload.get("_admin") or "")
+    st, body = api_.device_add(token, _need(payload, "code").upper(),
+                               _need(payload, "hostname").lower(), _need(payload, "name"))
+    if st == 200 and body.get("ok"):
+        STORE.log("device.add", "云端新建设备 %s" % payload.get("hostname"))
+        dev = body.get("device") or {}
+        return {"device": {"code": dev.get("code", ""), "hostname": dev.get("hostname", ""),
+                           "name": dev.get("name", ""), "is_self": 0}}
+    raise ApiError(str(body.get("error") or "新建设备失败"),
+                   code="need_admin" if st == 403 else "bad_request", status=st if st != 403 else 403)
+
+
+def cmd_device_rename(ctx, payload) -> dict:
+    from .device import SignalAPI
+
+    api_ = SignalAPI(str(CONFIG.get("signal_url") or ""))
+    st, body = api_.device_rename(str(payload.get("_admin") or ""),
+                                  _need(payload, "code").upper(), _need(payload, "name"))
+    if st == 200 and body.get("ok"):
+        STORE.log("device.rename", "云端重命名 %s" % payload.get("name"))
+        return {"device": body.get("device") or {}}
+    raise ApiError(str(body.get("error") or "重命名失败"),
+                   code="need_admin" if st == 403 else "bad_request", status=st if st != 403 else 403)
+
+
+def cmd_device_delete(ctx, payload) -> dict:
+    from .device import SignalAPI, machine_code
+
+    code = _need(payload, "code").upper()
+    if code == (str(CONFIG.get("device_code") or "") or machine_code()):
+        raise ApiError("本机设备不能删除", status=400)
+    api_ = SignalAPI(str(CONFIG.get("signal_url") or ""))
+    st, body = api_.device_delete(str(payload.get("_admin") or ""), code)
+    if st == 200 and body.get("ok"):
+        STORE.log("device.delete", "云端删除设备 %s" % code)
+        return {"ok": True}
+    raise ApiError(str(body.get("error") or "删除失败"),
+                   code="need_admin" if st == 403 else "bad_request", status=st if st != 403 else 403)
+
+
+def _cmd_device_list_local(ctx, payload=None) -> dict:
     self_info = ensure_identity()
     rows = STORE.device_list()
     if not rows:
@@ -332,7 +401,7 @@ def cmd_device_list(ctx, payload=None) -> dict:
     }
 
 
-def cmd_device_add(ctx, payload) -> dict:
+def _cmd_device_add_local(ctx, payload) -> dict:
     from .device import SignalAPI, normalize_hostname, valid_hostname
 
     code = str(payload.get("code") or "").strip().upper()
@@ -356,7 +425,7 @@ def cmd_device_add(ctx, payload) -> dict:
     return {"device": row}
 
 
-def cmd_device_rename(ctx, payload) -> dict:
+def _cmd_device_rename_local(ctx, payload) -> dict:
     code = _need(payload, "code").upper()
     name = _need(payload, "name")[:40]
     row = STORE.device_get(code)
@@ -369,7 +438,7 @@ def cmd_device_rename(ctx, payload) -> dict:
     return {"device": row}
 
 
-def cmd_device_delete(ctx, payload) -> dict:
+def _cmd_device_delete_local(ctx, payload) -> dict:
     from .device import SignalAPI
 
     code = _need(payload, "code").upper()

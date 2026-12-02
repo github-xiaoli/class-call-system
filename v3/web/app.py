@@ -132,6 +132,43 @@ def create_app() -> Flask:
             return redirect("/settings/personal")
         return page("app.html", initial="settings")
 
+    @app.route("/api/identity.txt")
+    def identity_txt():
+        """本机导出「设备标识」文本文件（只允许本机）。"""
+        if not _ctx()["local"]:
+            return jsonify(ok=False, error="只能在本机导出"), 403
+        from core.device import machine_code
+        from core.pin import PIN
+
+        cfg = CONFIG.as_dict()
+        code = str(cfg.get("device_code") or "") or machine_code()
+        hostname = str(cfg.get("hostname") or "")
+        name = str(cfg.get("device_name") or "")
+        lines = [
+            "班级叫号器 · 设备标识",
+            "=" * 28,
+            "设备识别码：%s" % code,
+            "主机名：%s" % hostname,
+            "设备名：%s" % name,
+            "PIN 码：%s" % PIN.plain(),
+            "",
+            "本机打开：http://127.0.0.1:%s/" % (cfg.get("port") or 8848),
+            "校外连接：https://classcaller.pages.dev",
+            "",
+            "导出时间：%s" % time.strftime("%Y-%m-%d %H:%M:%S"),
+            "",
+            "提示：主机名 + PIN 是给手机用的；设备识别码用于在「设备管理」里登记这台电脑。",
+        ]
+        text = "\r\n".join(lines) + "\r\n"
+        resp = make_response(text)
+        resp.headers["Content-Type"] = "text/plain; charset=utf-8"
+        resp.headers["Content-Disposition"] = (
+            "attachment; filename=\"classcaller-%s.txt\"; filename*=UTF-8''%s"
+            % (code, urllib.parse.quote("设备标识-%s.txt" % code))
+        )
+        resp.headers["Cache-Control"] = "no-store"
+        return resp
+
     # 页面片段：切页时前端只换这一块，P2P 连接不断
     PARTIALS = {"index", "roster", "files", "monitor", "remote", "logs", "devices", "settings"}
 

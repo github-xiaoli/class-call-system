@@ -22,7 +22,7 @@ from pathlib import Path
 from .config import DATA_DIR
 
 AUTH_PATH = DATA_DIR / "auth.json"
-ADMIN_LEN = 8
+ADMIN_LEN = 8          # 8 位小写字母 + 数字
 _ITER = 120_000
 TOKEN_TTL = 2 * 3600          # 管理令牌 2 小时过期
 
@@ -67,7 +67,8 @@ class Admin:
 
     @staticmethod
     def _random() -> str:
-        alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"   # 去掉容易看错的 I/O/0/1
+        """8 位：小写字母 + 数字（按你的要求）。"""
+        alphabet = "abcdefghijklmnopqrstuvwxyz0123456789"
         return "".join(secrets.choice(alphabet) for _ in range(ADMIN_LEN))
 
     def _set(self, pw: str) -> None:

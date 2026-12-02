@@ -106,10 +106,13 @@ class SignalAPI:
             base = "https://signal.xhzx.qzz.io"
         self.base = base
 
-    def _call(self, path: str, body: dict | None = None, timeout: float = 20.0):
+    def _call(self, path: str, body: dict | None = None, timeout: float = 20.0,
+              token: str | None = None):
         url = self.base + path
         data = None
         headers = {"User-Agent": UA}
+        if token:
+            headers["X-CC-Admin"] = token
         if body is not None:
             data = json.dumps(body, ensure_ascii=False).encode("utf-8")
             headers["Content-Type"] = "application/json"
@@ -143,6 +146,27 @@ class SignalAPI:
     def exists(self, hostname: str) -> dict:
         st, body = self._call("/api/device/get?hostname=" + urllib.parse.quote(hostname))
         return body if st == 200 else {"ok": False, "exists": False}
+
+    # ---------------------------------------------------------- 管理密码 / 设备表（云端）
+    def admin_login(self, password: str) -> tuple[int, dict]:
+        """密码由 Cloudflare Worker 校验，本机只中转（不在本机存密码）。"""
+        return self._call("/api/admin/login", {"password": password})
+
+    def admin_set(self, token: str, password: str) -> tuple[int, dict]:
+        return self._call("/api/admin/set", {"token": token, "password": password})
+
+    def devices(self, token: str) -> tuple[int, dict]:
+        return self._call("/api/device/devices", None, token=token)
+
+    def device_add(self, token: str, code: str, hostname: str, name: str) -> tuple[int, dict]:
+        return self._call("/api/device/devices/add",
+                          {"code": code, "hostname": hostname, "name": name}, token=token)
+
+    def device_rename(self, token: str, code: str, name: str) -> tuple[int, dict]:
+        return self._call("/api/device/devices/rename", {"code": code, "name": name}, token=token)
+
+    def device_delete(self, token: str, code: str) -> tuple[int, dict]:
+        return self._call("/api/device/devices/delete", {"code": code}, token=token)
 
     def online(self, hostname: str) -> bool:
         st, body = self._call("/api/online?hostname=" + urllib.parse.quote(hostname))
