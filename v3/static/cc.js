@@ -184,7 +184,10 @@ const CC = (() => {
         goEl.textContent = "连接中…";
         msgEl.textContent = "";
         try {
-          await P2P.connect(host, pinEl.value, window.__CC_MODE || "screen");
+          const pin = String(pinEl.value || "").trim();
+      // 只要用户输过 PIN 就记住（下次打开自动带出来，连过的设备还能自动进入）
+      try { if (pin) localStorage.setItem("cc_p2p_pin", pin); } catch (e) { /* 忽略 */ }
+      await P2P.connect(host, pin, window.__CC_MODE || "screen");
           let name = host;
           let code = "";
           try {
@@ -347,47 +350,37 @@ const CC = (() => {
   }
 
   function remoteViewer(canvas) {
+    // 画面走「数据通道 + JPEG 快照」：实测比视频轨稳（视频轨在部分分辨率下不出帧）
     const ctx = canvas.getContext("2d");
-    const video = document.createElement("video");
-    video.autoplay = true;
-    video.muted = true;
-    video.playsInline = true;
-    video.style.display = "none";
-    document.body.appendChild(video);
-    let running = false, raf = null;
+    let running = false, timer = null;
+    const img = new Image();
 
-    function attach() {
-      const src = window.P2P && P2P.screenStream ? P2P.screenStream() : (window.P2P ? P2P.stream() : null);
-      if (src && video.srcObject !== src) {
-        video.srcObject = src;
-        video.play().catch(() => {});
-      }
-    }
-
-    function loop() {
+    img.onload = () => {
       if (!running) return;
-      attach();
-      if (video.videoWidth) {
-        if (canvas.width !== video.videoWidth || canvas.height !== video.videoHeight) {
-          canvas.width = video.videoWidth;
-          canvas.height = video.videoHeight;
-        }
-        ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-        canvas.classList.remove("hidden");
-        const hint = $("video-hint") || $("screen-hint");
-        if (hint) hint.classList.add("hidden");
+      if (canvas.width !== img.width || canvas.height !== img.height) {
+        canvas.width = img.width;
+        canvas.height = img.height;
       }
-      raf = requestAnimationFrame(loop);
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      canvas.classList.remove("hidden");
+      const hint = $("screen-hint");
+      if (hint) hint.classList.add("hidden");
+    };
+
+    async function tick() {
+      if (!running) return;
+      try {
+        const d = await api("screen.snapshot", {});
+        img.src = "data:image/jpeg;base64," + d.data;
+        const st = $("screen-status");
+        if (st) st.textContent = "被控屏幕 " + d.w + " × " + d.h;
+      } catch (e) { /* 网络抖动时跳过这一帧 */ }
+      if (running) timer = setTimeout(tick, 110);
     }
 
     return {
-      start() { running = true; loop(); },
-      stop() {
-        running = false;
-        if (raf) cancelAnimationFrame(raf);
-        video.srcObject = null;
-        video.remove();
-      },
+      start() { running = true; tick(); },
+      stop() { running = false; clearTimeout(timer); },
       get running() { return running; },
     };
   }

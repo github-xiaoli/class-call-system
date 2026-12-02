@@ -46,7 +46,7 @@ function markActiveNav(name) {
   });
 }
 
-async function navigate(name, push) {
+async function navigate(name, push, href) {
   if (ccBusy) return;
   const target = CC_PAGEDEFS[name] ? name : "index";
   ccBusy = true;
@@ -69,7 +69,7 @@ async function navigate(name, push) {
     window.__CC_MODE = target === "monitor" ? "camera" : "screen";
     ccCurrent = target;
     if (push !== false) {
-      const url = CC_PAGE_PATHS[target] || "/";
+      const url = href || CC_PAGE_PATHS[target] || "/";
       if (location.pathname + location.search !== url) history.pushState({ page: target }, "", url);
     }
     markActiveNav(target);
@@ -84,8 +84,8 @@ async function navigate(name, push) {
   }
 }
 
-function ccGo(name) {
-  navigate(name, true);
+function ccGo(name, href) {
+  navigate(name, true, href);
 }
 
 document.addEventListener("click", (e) => {
@@ -96,7 +96,7 @@ document.addEventListener("click", (e) => {
   if (!CC_PAGEDEFS[name]) return;
   e.preventDefault();
   document.body.classList.remove("drawer-open", "edge-open");
-  ccGo(name);
+  ccGo(name, a.getAttribute("href") || undefined);
 });
 
 window.addEventListener("popstate", () => navigate(pageFromPath(location.pathname), false));

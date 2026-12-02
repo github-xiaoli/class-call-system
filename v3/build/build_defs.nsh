@@ -1,0 +1,7 @@
+﻿!define APP_VERSION "3.1.0"
+!define APP_NAME "班级叫号器"
+!define APP_PUBLISHER "ClassCaller"
+!define SEVENZR "7zr.exe"
+!define PAYLOAD "payload\payload.7z"
+!define ICON "icon.ico"
+!define OUTFILE "out\classcaller-setup-3.1.0.exe"

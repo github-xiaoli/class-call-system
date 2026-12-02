@@ -227,7 +227,9 @@ class RtcHost:
                 self._error = "信令连接失败：%s" % e
             finally:
                 self._ws = None
-                await self._close_all_peers()
+                # 信令断了**不要**顺手把所有 peer 杀掉：信令只负责「牵线」，
+                # peer 一旦建好就与信令无关。以前每次信令抖动重连都会打断
+                # 正在握手的连接，表现就是手机端一直「打洞失败」。
             if self._running:
                 await asyncio.sleep(3)
 

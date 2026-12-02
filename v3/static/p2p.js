@@ -65,6 +65,60 @@ const P2P = (() => {
     S.hostId = "";
   }
 
+  // ---------------------------------------------------- 连接遮罩（火箭进度条）
+  const connUI = {
+    el: null,
+    pct: 0,
+    timer: null,
+    show(text) {
+      if (this.el) { this.setText(text); return; }
+      const mask = document.createElement("div");
+      mask.className = "cc-conn-mask";
+      mask.innerHTML =
+        '<div class="cc-conn-card">' +
+        '<div class="cc-conn-title">正在建立加密连接<span class="cc-conn-dots"></span></div>' +
+        '<div class="cc-conn-sub" id="cc-conn-sub">' + (text || "正在打洞，请稍候") + "</div>" +
+        '<div class="cc-rocket-track">' +
+        '<div class="cc-rocket-fill" id="cc-rocket-fill"></div>' +
+        '<div class="cc-rocket cc-rocket-fly" id="cc-rocket">🚀</div>' +
+        "</div>" +
+        "</div>";
+      document.body.appendChild(mask);
+      this.el = mask;
+      this.pct = 8;
+      this.paint();
+      // 慢慢爬升到 90%，真连上再跳到 100%
+      this.timer = setInterval(() => {
+        if (this.pct < 90) { this.pct = Math.min(90, this.pct + Math.random() * 7 + 2); this.paint(); }
+      }, 420);
+    },
+    setText(text) {
+      const el = document.getElementById("cc-conn-sub");
+      if (el && text) el.textContent = text;
+    },
+    paint() {
+      const fill = document.getElementById("cc-rocket-fill");
+      const rocket = document.getElementById("cc-rocket");
+      if (fill) fill.style.width = this.pct + "%";
+      if (rocket) rocket.style.left = this.pct + "%";
+    },
+    done(text) {
+      if (!this.el) return;
+      this.pct = 100;
+      this.paint();
+      this.setText(text || "加密通道已建立");
+      clearInterval(this.timer);
+      const mask = this.el;
+      this.el = null;
+      setTimeout(() => { try { mask.remove(); } catch (e) { /* ignore */ } }, 420);
+    },
+    hide() {
+      clearInterval(this.timer);
+      if (this.el) { try { this.el.remove(); } catch (e) { /* ignore */ } }
+      this.el = null;
+    },
+  };
+
   function emit() {
     S.stateCbs.forEach((cb) => { try { cb(status()); } catch (e) { /* ignore */ } });
   }
@@ -126,6 +180,7 @@ const P2P = (() => {
       if (S.dc && S.dc.readyState === "open") return status();
     }
     reset(true);                   // 上一次失败的连接必须先清干净
+    connUI.show(S.mode === "camera" ? "正在建立加密通道（画面与声音）" : "正在与教室电脑打洞");
     S.hostname = String(hostname || "").trim().toLowerCase().slice(0, 24);
     S.pin = String(pin || "").replace(/\D/g, "");
     if (!/^[a-z0-9][a-z0-9-]{2,22}[a-z0-9]$/.test(S.hostname)) {
@@ -210,6 +265,7 @@ const P2P = (() => {
     } catch (e) {
       S.connecting = false;
       S.lastError = e.message || String(e);
+      connUI.hide();
       reset();
       emit();
       throw e;

@@ -707,6 +707,29 @@ def cmd_screen_size(ctx, payload=None) -> dict:
     return data
 
 
+def cmd_screen_snapshot(ctx, payload=None) -> dict:
+    """给远控用的单帧快照（base64 JPEG）。画面走数据通道比视频轨稳得多。"""
+    import base64
+    from io import BytesIO
+
+    from PIL import Image
+
+    from .rtc import SCREEN
+
+    q = str((payload or {}).get("quality") or CONFIG.get("screen_quality") or "standard")
+    arr, w, h = SCREEN.frame(q)
+    img = Image.frombytes("RGBA", (w, h), arr.data, "raw", "BGRA").convert("RGB")
+    # 校外带宽宝贵：宽度压到 1280、质量 62，一帧约 60~90KB，9fps 也就 0.6MB/s
+    max_w = int((payload or {}).get("max_width") or 1280)
+    if w > max_w:
+        nh = int(h * max_w / float(w))
+        img = img.resize((max_w, nh), Image.BILINEAR)
+        w, h = max_w, nh
+    buf = BytesIO()
+    img.save(buf, format="JPEG", quality=62)
+    return {"w": w, "h": h, "data": base64.b64encode(buf.getvalue()).decode("ascii")}
+
+
 def cmd_screen_set(ctx, payload) -> dict:
     q = str(payload.get("quality") or "standard")
     return {"config": CONFIG.update({"monitor_quality": q})}
@@ -889,6 +912,7 @@ COMMANDS = {
     "fs.write": cmd_fs_write,
     "auth.login": cmd_auth_login,
     "screen.size": cmd_screen_size,
+    "screen.snapshot": cmd_screen_snapshot,
     "screen.set": cmd_screen_set,
     "input": cmd_input,
     "input.combo": cmd_input_combo,

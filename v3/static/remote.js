@@ -21,6 +21,12 @@
     });
   }
 
+  /** 有些元素在新版界面里去掉了（比如旧的「已连接/未连接」小字），取不到就跳过 */
+  function setText(id, text) {
+    const el = $(id);
+    if (el) el.textContent = text;
+  }
+
   async function start() {
     active = true;
     canvas = $("screen");
@@ -35,7 +41,7 @@
     view.start();
     $("btn-start").classList.add("hidden");
     $("btn-stop").classList.remove("hidden");
-    $("remote-state").textContent = "已连接";
+    setText("remote-state", "已连接");
   }
 
   function stop() {
@@ -46,7 +52,7 @@
     $("screen-hint").textContent = "已停止";
     $("btn-start").classList.remove("hidden");
     $("btn-stop").classList.add("hidden");
-    $("remote-state").textContent = "未连接";
+    setText("remote-state", "未连接");
   }
 
   function bindCanvas() {
