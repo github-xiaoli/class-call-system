@@ -14,6 +14,7 @@ from pathlib import Path
 
 from flask import (
     Flask,
+    make_response,
     Response,
     jsonify,
     redirect,
@@ -98,43 +99,51 @@ def create_app() -> Flask:
 
     @app.route("/")
     def home():
-        return page("index.html")
+        return page("app.html", initial="index")
 
-    @app.route("/login")
-    def login_page():
-        return page("login.html")
-
+    # 所有页面都返回同一个外壳，只是把「先显示哪一页」注入进去；切页由前端路由完成
     @app.route("/roster")
-    def roster_page():
-        return page("roster.html")
+    def page_roster():
+        return page("app.html", initial="roster")
 
     @app.route("/files")
-    def files_page():
-        return page("files.html")
+    def page_files():
+        return page("app.html", initial="files")
 
     @app.route("/monitor")
-    def monitor_page():
-        return page("monitor.html")
+    def page_monitor():
+        return page("app.html", initial="monitor")
 
     @app.route("/remote")
-    def remote_page():
-        return page("remote.html")
+    def page_remote():
+        return page("app.html", initial="remote")
 
     @app.route("/logs")
-    def logs_page():
-        return page("logs.html")
+    def page_logs():
+        return page("app.html", initial="logs")
 
     @app.route("/devices")
-    def devices_page():
-        if not _ctx()["local"]:
-            return redirect("/settings/network")
-        return page("devices.html")
+    def page_devices():
+        return page("app.html", initial="devices")
 
     @app.route("/settings/<key>")
     def settings_page(key: str):
         if key not in ("personal", "network", "control", "update"):
             return redirect("/settings/personal")
-        return page("settings.html", active=key)
+        return page("app.html", initial="settings")
+
+    # 页面片段：切页时前端只换这一块，P2P 连接不断
+    PARTIALS = {"index", "roster", "files", "monitor", "remote", "logs", "devices", "settings"}
+
+    @app.route("/partials/<name>")
+    def partial(name: str):
+        name = name[:-5] if name.endswith(".html") else name   # 允许带/不带 .html
+        if name not in PARTIALS:
+            return jsonify(ok=False, error="no such partial"), 404
+        ctx = {"active": ""}
+        resp = make_response(page("partials/%s.html" % name, **ctx))
+        resp.headers["Cache-Control"] = "no-store"
+        return resp
 
     # ------------------------------------------------------------------ 认证
     @app.route("/api/health")

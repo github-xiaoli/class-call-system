@@ -24,23 +24,28 @@ SIGNAL = "wss://signal.xhzx.qzz.io"
 
 # 模板 -> 输出路径（远端站点的 URL 靠 _redirects 做无扩展名映射）
 PAGES = {
-    "index.html": "index.html",
-    "roster.html": "roster.html",
-    "files.html": "files.html",
-    "monitor.html": "monitor.html",
-    "remote.html": "remote.html",
-    "logs.html": "logs.html",
-    "settings.html": "settings/index.html",
+    "app.html": "app.html",       # 兜底
 }
+PAGE_FILES = {
+    "index": "index.html",
+    "roster": "roster.html",
+    "files": "files.html",
+    "monitor": "monitor.html",
+    "remote": "remote.html",
+    "logs": "logs.html",
+    "devices": "devices.html",
+    "settings": "settings.html",
+}
+PARTIALS = ("index", "roster", "files", "monitor", "remote", "logs", "devices", "settings")
 
 # 说明：Pages 的「干净 URL」会自动把 /roster.html 重定向到 /roster，
 # 所以页面本身不需要规则；只有 /settings/<页> 这种没有同名文件的路径需要重写。
 REDIRECTS = """\
-/settings            /settings/   200
-/settings/personal   /settings/   200
-/settings/network    /settings/   200
-/settings/control    /settings/   200
-/login               /            200
+/settings/personal /settings/   200
+/settings/network  /settings/   200
+/settings/control  /settings/   200
+/settings/update   /settings/   200
+/login             /index.html  200
 """
 
 CONFIG_JS = """\
@@ -63,13 +68,23 @@ def main() -> int:
     env.globals["asset_v"] = ASSET_V
 
     for tpl, out in PAGES.items():
-        # settings.html 需要 active 变量
-        ctx = {"active": "personal"} if tpl == "settings.html" else {}
-        html = env.get_template(tpl).render(**ctx)
+        html = env.get_template(tpl).render()
         target = DIST / out
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(html, "utf-8")
         print("render", out)
+
+    # 每个页面路径生成一份外壳（URL 保持 /roster、/devices 这种形式）
+    for name, out in PAGE_FILES.items():
+        html = env.get_template("app.html").render(initial=name)
+        (DIST / out).write_text(html, "utf-8")
+        print("render", out, "(initial=%s)" % name)
+
+    (DIST / "partials").mkdir(parents=True, exist_ok=True)
+    for name in PARTIALS:
+        html = env.get_template("partials/%s.html" % name).render(active="")
+        (DIST / "partials" / (name + ".html")).write_text(html, "utf-8")
+        print("render partials/%s.html" % name)
 
     static_dst = DIST / "static"
     shutil.copytree(ROOT / "static", static_dst)

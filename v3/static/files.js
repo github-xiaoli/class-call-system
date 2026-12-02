@@ -162,9 +162,11 @@
     });
   }
 
-  document.addEventListener("DOMContentLoaded", async () => {
+  registerPage("files", {
+  async init() {
     bind();
     try { await loadDrives(); } catch (e) { toast(e.message); }
     CC.fillDrawer();
-  });
+  },
+});
 })();

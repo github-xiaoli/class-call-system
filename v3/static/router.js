@@ -1,0 +1,110 @@
+/* 单页外壳路由：切页只替换 #cc-view 的内容，P2P 连接与音频轨始终不断。
+ *
+ * 关键点：所有页面脚本只加载一次，各自通过 registerPage(name, {init, destroy}) 注册；
+ * 路由负责 拉取 partial → 注入 → 调 init；离开时调 destroy（停定时器/播放器）。
+ */
+const CC_PAGE_TITLES = {
+  index: "班级叫号器",
+  roster: "名条管理",
+  files: "文件传输",
+  monitor: "班级监控",
+  remote: "远程控制",
+  logs: "运行日志",
+  devices: "设备管理",
+  settings: "设置",
+};
+const CC_PAGE_PATHS = {
+  index: "/",
+  roster: "/roster",
+  files: "/files",
+  monitor: "/monitor",
+  remote: "/remote",
+  logs: "/logs",
+  devices: "/devices",
+  settings: "/settings/personal",
+};
+const CC_PAGEDEFS = {};
+let ccCurrent = null;
+let ccBusy = false;
+
+function registerPage(name, def) {
+  CC_PAGEDEFS[name] = def || {};
+}
+
+function pageFromPath(path) {
+  const p = (path || "/").replace(/\/+$/, "") || "/";
+  if (p === "/" || p === "") return "index";
+  if (p.startsWith("/settings")) return "settings";
+  const key = p.slice(1).split("/")[0];
+  return CC_PAGEDEFS[key] ? key : "index";
+}
+
+function markActiveNav(name) {
+  document.querySelectorAll(".app-item").forEach((a) => {
+    const target = a.dataset.page || pageFromPath(a.getAttribute("href") || "/");
+    a.classList.toggle("active", target === name);
+  });
+}
+
+async function navigate(name, push) {
+  if (ccBusy) return;
+  const target = CC_PAGEDEFS[name] ? name : "index";
+  ccBusy = true;
+  const view = document.getElementById("cc-view");
+  try {
+    if (ccCurrent && CC_PAGEDEFS[ccCurrent] && CC_PAGEDEFS[ccCurrent].destroy) {
+      try { CC_PAGEDEFS[ccCurrent].destroy(); } catch (e) { /* 页面清理失败不影响切页 */ }
+    }
+    const html = await fetch("/partials/" + target + ".html", { cache: "no-store" }).then((r) => {
+      if (!r.ok) throw new Error("页面片段加载失败：" + r.status);
+      return r.text();
+    });
+    const cls = (html.match(/<!--\s*cc-main-class:\s*([^\s]+)\s*-->/) || [])[1] || "page-wrap";
+    view.className = cls;
+    view.innerHTML = html.replace(/<!--\s*cc-main-class:[^>]*-->\s*/, "");
+    document.body.classList.toggle("fs", target === "index");
+    document.title = (CC_PAGE_TITLES[target] || "班级叫号器") + " · 班级叫号器";
+    const title = document.getElementById("cc-title");
+    if (title) title.textContent = CC_PAGE_TITLES[target] || "班级叫号器";
+    // 监控要摄像头模式、其余要屏幕模式（只在真正需要时切，避免多余重连）
+    window.__CC_MODE = target === "monitor" ? "camera" : "screen";
+    ccCurrent = target;
+    if (push !== false) {
+      const url = CC_PAGE_PATHS[target] || "/";
+      if (location.pathname + location.search !== url) history.pushState({ page: target }, "", url);
+    }
+    markActiveNav(target);
+    const def = CC_PAGEDEFS[target];
+    if (def && def.init) await def.init();
+    window.scrollTo(0, 0);
+  } catch (e) {
+    view.className = "page-wrap";
+    view.innerHTML = '<div class="panel"><p class="hint">页面加载失败：' + (e.message || e) + "</p></div>";
+  } finally {
+    ccBusy = false;
+  }
+}
+
+function ccGo(name) {
+  navigate(name, true);
+}
+
+document.addEventListener("click", (e) => {
+  const a = e.target.closest("a[href], button[data-page]");
+  if (!a) return;
+  if (e.metaKey || e.ctrlKey || e.shiftKey || e.button === 1) return;
+  const name = a.dataset.page || pageFromPath(a.getAttribute("href") || "");
+  if (!CC_PAGEDEFS[name]) return;
+  e.preventDefault();
+  document.body.classList.remove("drawer-open", "edge-open");
+  ccGo(name);
+});
+
+window.addEventListener("popstate", () => navigate(pageFromPath(location.pathname), false));
+
+document.addEventListener("DOMContentLoaded", () => {
+  const start = window.__CC_INITIAL_PAGE
+    || (new URLSearchParams(location.search).get("p"))
+    || pageFromPath(location.pathname);
+  navigate(CC_PAGEDEFS[start] ? start : "index", false);
+});

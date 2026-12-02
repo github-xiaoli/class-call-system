@@ -1,0 +1,46 @@
+<!-- cc-main-class: page-wrap -->
+  <section class="panel">
+    <div class="form-grid">
+      <label>摄像头
+        <select id="cam-select"><option value="0">加载中…</option></select>
+      </label>
+      <label>清晰度
+        <select id="cam-quality">
+          <option value="smooth">流畅（宽 640）</option>
+          <option value="standard">标准（宽 1024，推荐）</option>
+          <option value="hd">高清（宽 1600）</option>
+        </select>
+      </label>
+      <label>帧率
+        <select id="cam-fps">
+          <option value="5">5 帧/秒（最省流量）</option>
+          <option value="10">10 帧/秒</option>
+          <option value="15">15 帧/秒（推荐）</option>
+          <option value="20">20 帧/秒</option>
+          <option value="25">25 帧/秒（最流畅）</option>
+        </select>
+      </label>
+      <button id="btn-start" class="btn primary">▶ 开始查看</button>
+      <button id="btn-stop" class="btn danger hidden">■ 停止</button>
+    </div>
+    <p class="hint">只有点「开始查看」才打开摄像头；停止或离开本页立即释放，摄像头指示灯会熄灭。</p>
+  </section>
+
+  <section class="panel">
+    <div class="video-box">
+      <video id="cam" class="hidden" autoplay playsinline></video>
+      <canvas id="cam-canvas" class="hidden"></canvas>
+      <div id="cam-hint" class="empty">尚未开始查看</div>
+    </div>
+    <p class="hint" id="cam-status"></p>
+  </section>
+
+  <section class="panel">
+    <h2>声音与对讲</h2>
+    <div class="talk-row">
+      <button id="btn-listen" class="btn">🔊 听教室声音</button>
+      <button id="btn-talk" class="btn primary">🎙 开始对讲</button>
+      <button id="btn-talk-stop" class="btn danger hidden">结束对讲</button>
+    </div>
+    <p class="hint" id="talk-status">「听声音」和「对讲」要在手机/校外浏览器上才有意义；在教室本机打开会听到自己的声音。</p>
+  </section>

@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<link rel="icon" type="image/svg+xml" href="/static/icon.svg?v={{ asset_v }}">
+<link rel="icon" href="/static/favicon.ico?v={{ asset_v }}" sizes="any">
+<link rel="apple-touch-icon" href="/static/icon.png?v={{ asset_v }}">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>班级叫号器</title>
+<link rel="stylesheet" href="/static/style.css?v={{ asset_v }}">
+<style>
+/* 单页外壳：切页只换 #cc-view 里的内容，P2P 连接不动 */
+body.fs { overflow: hidden; height: 100dvh; }
+body.fs .topbar { display: none; }
+body.fs #cc-view.layout {
+  height: 100dvh; max-width: none; margin: 0; padding: 8px 10px; box-sizing: border-box;
+  display: grid; grid-template-columns: 1.4fr 1fr; grid-template-rows: 1fr 1fr; gap: 10px;
+}
+body.fs .call-panel { grid-column: 1; grid-row: 1 / span 2; display: flex; flex-direction: column; gap: 6px; min-height: 0; }
+body.fs .student-panel { grid-column: 2; grid-row: 1; min-height: 0; overflow: auto; }
+body.fs .records-panel { grid-column: 2; grid-row: 2; min-height: 0; overflow: auto; }
+body.fs .panel { padding: 10px 12px; }
+body.fs .call-meta { font-size: 13px; }
+body.fs .banner { font-size: 13px; padding: 6px 10px; }
+body.fs .selected-line { padding: 4px 0; }
+body.fs .sel-number { font-size: 30px; }
+body.fs .call-controls { flex: 1; min-height: 0; gap: 12px; }
+body.fs .numpad-wrap { display: flex; flex-direction: column; min-height: 0; }
+body.fs .num-display { font-size: 26px; min-height: 42px; padding: 6px 12px; margin-bottom: 6px; }
+body.fs .numpad { flex: 1; grid-auto-rows: 1fr; gap: 6px; }
+body.fs .numpad button { font-size: 24px; padding: 0; }
+body.fs .call-side { gap: 8px; justify-content: flex-start; }
+body.fs .call-side .btn.big { padding: 16px; font-size: 22px; }
+body.fs .call-side .hint { display: none; }
+body.fs .msg-row { margin-top: 8px; gap: 8px; }
+body.fs .msg-row input { padding: 10px 12px; }
+@media (max-height: 620px) {
+  body.fs .numpad button { font-size: 19px; }
+  body.fs .num-display { font-size: 22px; min-height: 36px; }
+  body.fs .sel-number { font-size: 24px; }
+  body.fs .call-side .btn.big { padding: 12px; font-size: 19px; }
+}
+@media (max-width: 900px) {
+  body.fs #cc-view.layout { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
+  body.fs .call-panel { grid-column: 1; grid-row: 1; }
+  body.fs .student-panel, body.fs .records-panel { display: none; }
+}
+/* 顶栏 */
+.brand { position: absolute; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 9px; }
+.brand .brand-icon { width: 26px; height: 26px; border-radius: 7px; object-fit: contain; flex: none; }
+.brand .appname { font-weight: 600; font-size: 15.5px; letter-spacing: .5px; color: #fff; }
+.btn.primary.big svg.ic-btn { width: 22px; height: 22px; vertical-align: -5px; margin-right: 8px; }
+.pin-chip { display: flex; align-items: center; gap: 8px; background: rgba(255,255,255,.14); border: 0;
+  color: #fff; border-radius: 10px; padding: 6px 12px 6px 8px; cursor: pointer; font: inherit; text-decoration: none; }
+.pin-chip:hover { background: rgba(255,255,255,.24); }
+.pin-chip .avatar { width: 26px; height: 26px; border-radius: 50%; background: rgba(255,255,255,.22);
+  display: flex; align-items: center; justify-content: center; flex: none; }
+.pin-chip .avatar svg { width: 17px; height: 17px; fill: none; stroke: #fff; stroke-width: 1.8;
+  stroke-linecap: round; stroke-linejoin: round; }
+.pin-chip .chip-name { font-size: 13px; max-width: 130px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.btn.icon-only { padding: 6px 8px; line-height: 0; }
+.btn.icon-only svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8;
+  stroke-linecap: round; stroke-linejoin: round; }
+.search-wrap { position: relative; }
+.search-wrap svg.ic-inline { position: absolute; left: 10px; top: 50%; transform: translateY(-50%);
+  width: 15px; height: 15px; stroke: #9aa4b8; fill: none; stroke-width: 1.8; stroke-linecap: round; }
+.search-wrap input { padding-left: 32px; }
+#cc-view { min-height: 60vh; }
+#cc-loading { padding: 40px; text-align: center; color: #8b96ad; }
+</style>
+</head>
+<body>
+{% include "_icons.html" %}
+{% include "_shell.html" %}
+
+<header class="topbar">
+  <button id="btn-apps" class="btn ghost icon-only" title="应用列表" aria-label="应用列表">
+    <svg><use href="#ic-apps"/></svg>
+  </button>
+  <div class="brand">
+    <img class="brand-icon" src="/static/icon.svg?v={{ asset_v }}" alt="">
+    <span class="appname" id="cc-title">班级叫号器</span>
+  </div>
+  <nav class="topbar-actions">
+    <button id="btn-fullscreen" class="btn ghost" title="全屏显示">全屏</button>
+    <a id="btn-settings" class="btn ghost" href="/settings/personal" data-page="settings">设置</a>
+    <a id="btn-pin" class="pin-chip" href="/settings/network" data-page="settings" title="内网服务与 PIN">
+      <span class="avatar"><svg><use href="#ic-key"/></svg></span>
+      <span class="chip-name" id="chip-name">PIN</span>
+    </a>
+  </nav>
+</header>
+
+<main id="cc-view" class="layout"><div id="cc-loading">正在加载…</div></main>
+
+<div id="toast" class="toast hidden"></div>
+
+<script src="/static/config.js?v={{ asset_v }}"></script>
+<script src="/static/p2p.js?v={{ asset_v }}"></script>
+<script src="/static/cc.js?v={{ asset_v }}"></script>
+<script>window.__CC_INITIAL_PAGE = "{{ initial|default('index') }}";</script>
+<script src="/static/router.js?v={{ asset_v }}"></script>
+<script src="/static/app.js?v={{ asset_v }}"></script>
+<script src="/static/roster.js?v={{ asset_v }}"></script>
+<script src="/static/files.js?v={{ asset_v }}"></script>
+<script src="/static/monitor.js?v={{ asset_v }}"></script>
+<script src="/static/remote.js?v={{ asset_v }}"></script>
+<script src="/static/logs.js?v={{ asset_v }}"></script>
+<script src="/static/devices.js?v={{ asset_v }}"></script>
+<script src="/static/settings.js?v={{ asset_v }}"></script>
+</body>
+</html>

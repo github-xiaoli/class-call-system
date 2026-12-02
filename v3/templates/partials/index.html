@@ -1,0 +1,70 @@
+<!-- cc-main-class: layout -->
+  <section class="panel call-panel">
+    <div class="call-meta">
+      <span>已叫号 <b id="call-count">0</b> 次 · 今日 <b id="today-count">0</b> 次</span>
+      <span id="status-dot" class="dot ok"></span>
+    </div>
+    <div id="call-banner" class="banner">请选择学生，或在小键盘输入学号</div>
+
+    <div class="selected-line">
+      <span class="sel-label">当前叫号</span>
+      <span class="sel-number" id="sel-number">—</span>
+      <span class="sel-name" id="sel-name">—</span>
+    </div>
+
+    <div class="call-controls">
+      <div class="numpad-wrap">
+        <div class="num-display" id="num-display"></div>
+        <div class="numpad" id="numpad">
+          <button data-k="1">1</button>
+          <button data-k="2">2</button>
+          <button data-k="3">3</button>
+          <button data-k="4">4</button>
+          <button data-k="5">5</button>
+          <button data-k="6">6</button>
+          <button data-k="7">7</button>
+          <button data-k="8">8</button>
+          <button data-k="9">9</button>
+          <button data-k="clear" class="fn">C</button>
+          <button data-k="0">0</button>
+          <button data-k="back" class="fn">⌫</button>
+        </div>
+      </div>
+
+      <div class="call-side">
+        <label class="note-label">
+          备注
+          <input id="note" maxlength="60" placeholder="可填写事项，如：带上作业" />
+        </label>
+        <button id="btn-call" class="btn primary big"><svg class="ic-btn"><use href="#ic-call"/></svg>叫号</button>
+        <p class="hint">按叫号后，本机自动播放提示音与叫号语音</p>
+      </div>
+    </div>
+
+    <div class="msg-row">
+      <input id="msg-text" maxlength="500" placeholder="发送文本消息，电脑端将用语音读出" />
+      <button id="btn-send-msg" class="btn primary"><svg class="ic-btn"><use href="#ic-send"/></svg>发送消息</button>
+    </div>
+  </section>
+
+  <section class="panel student-panel">
+    <div class="panel-head">
+      <h2>学生名单 <span id="roster-count" class="badge">0</span></h2>
+      <div class="search-wrap">
+        <svg class="ic-inline"><use href="#ic-search"/></svg>
+        <input id="search" placeholder="搜索学号或姓名" />
+      </div>
+    </div>
+    <ul id="student-list" class="student-list"></ul>
+    <div id="list-empty" class="empty">暂无学生，请到「名条管理」导入 CSV 或手动添加</div>
+  </section>
+
+  <section class="panel records-panel wide">
+    <div class="panel-head">
+      <h2>叫号记录 <span id="call-total" class="badge">0</span></h2>
+      <button id="btn-refresh-calls" class="btn ghost small"><svg class="ic-btn"><use href="#ic-refresh"/></svg>刷新</button>
+      <button id="btn-clear-calls" class="btn danger small"><svg class="ic-btn"><use href="#ic-trash"/></svg>清空记录</button>
+    </div>
+    <ul id="call-list" class="call-list"></ul>
+    <div id="call-list-empty" class="empty">暂无叫号记录</div>
+  </section>

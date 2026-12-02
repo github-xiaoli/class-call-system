@@ -46,6 +46,7 @@ DEFAULTS: dict = {
     "hostname": "",                  # 向信令服务器申领的主机名，如 cc-a1b2c3
     "device_name": "",               # 设备显示名，如「三年二班教室电脑」
     "device_code": "",               # 本机识别码（缓存，方便展示）
+    "device_registered": False,      # 云端名册里是否有这台机器（False 时本机要弹窗警告）
     "signal_url": "wss://signal.xhzx.qzz.io",
     "remote_url": "https://classcaller.pages.dev",   # 校外访问页地址（静态页，只做直连）
     "p2p_enabled": False,

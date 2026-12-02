@@ -105,6 +105,17 @@ const P2P = (() => {
   }
 
   async function connect(hostname, pin, mode) {
+    // 偶发打洞失败很常见：第一次失败自动重试一次，成功率提升非常明显
+    try {
+      return await connectOnce(hostname, pin, mode);
+    } catch (e) {
+      if (/正在连接|还没结束/.test(e.message || "")) throw e;
+      await new Promise((r) => setTimeout(r, 1500));
+      return connectOnce(hostname, pin, mode);
+    }
+  }
+
+  async function connectOnce(hostname, pin, mode) {
     S.mode = mode === "camera" ? "camera" : "screen";
     if (S.connecting) {
       // 已经有一次连接在进行：等它出结果，最多等 25 秒

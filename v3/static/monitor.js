@@ -10,6 +10,18 @@
 
   window.__CC_MODE = "camera";   // 告诉连接对话框：这次要摄像头 + 麦克风
 
+  /* 记住「摄像头 / 清晰度 / 帧率」：本机存在 localStorage，远端按设备分开存 */
+  function prefKey() {
+    const host = (window.P2P && P2P.status().hostname) || "local";
+    return "cc_cam_" + host;
+  }
+  function loadPrefs() {
+    try { return JSON.parse(localStorage.getItem(prefKey()) || "{}"); } catch (e) { return {}; }
+  }
+  function savePrefs(p) {
+    try { localStorage.setItem(prefKey(), JSON.stringify(p)); } catch (e) { /* 忽略 */ }
+  }
+
   async function loadCameras(refresh) {
     try {
       const d = await api("cameras.list", { refresh: !!refresh });
@@ -21,9 +33,11 @@
         o.textContent = c.name + "（#" + c.index + "）";
         sel.appendChild(o);
       });
-      sel.value = String(d.index || 0);
-      $("cam-quality").value = d.quality || "standard";
-      $("cam-fps").value = String(d.fps || 15);
+      const pref = loadPrefs();
+      sel.value = String(pref.index != null ? pref.index : (d.index || 0));
+      $("cam-quality").value = pref.quality || d.quality || "standard";
+      $("cam-fps").value = String(pref.fps || d.fps || 15);
+      if (!sel.value) sel.value = String(d.index || 0);
       if (state.remote) {
         $("talk-status").textContent = "对讲：手机说话 → 教室电脑音箱出声，电脑端会出现红色提示条。";
       }
@@ -31,6 +45,12 @@
   }
 
   async function saveOptions() {
+    const pref = {
+      index: parseInt($("cam-select").value, 10) || 0,
+      quality: $("cam-quality").value,
+      fps: parseInt($("cam-fps").value, 10) || 15,
+    };
+    savePrefs(pref);                      // 先记住，下次进页面直接还原
     try {
       await api("camera.set", {
         index: parseInt($("cam-select").value, 10) || 0,
@@ -157,7 +177,8 @@
     $("talk-status").textContent = "已结束对讲。";
   }
 
-  document.addEventListener("DOMContentLoaded", async () => {
+  registerPage("monitor", {
+  async init() {
     await CC.session();
     CC.mountSwitchButton();
     await loadCameras(false);
@@ -176,5 +197,12 @@
       if (window.P2P) { try { P2P.stopTalk(); } catch (e) { /* ignore */ } }
     });
     CC.fillDrawer();
-  });
+  },
+  destroy() {
+    running = false;
+    clearTimeout(timer);
+    clearInterval(attachTimer);
+    if (window.P2P) { try { P2P.stopTalk(); } catch (e) { /* ignore */ } }
+  },
+});
 })();

@@ -1,6 +1,7 @@
 /* 叫号主界面 */
 (() => {
   const { $, api, toast, esc } = CC;
+  let ccStatusTimer = null;
   const state = { roster: [], calls: [], selected: { number: "", name: "" }, teacher: "", digits: "" };
 
   /* ---------------------------------------------------------------- 状态条 */
@@ -211,9 +212,12 @@
     await loadRoster();
     await loadCalls();
     CC.fillDrawer();
-    setInterval(loadStatus, 30000);
+    ccStatusTimer = setInterval(loadStatus, 30000);
     $("btn-fullscreen").focus();
   }
 
-  document.addEventListener("DOMContentLoaded", init);
+  registerPage("index", {
+  async init() { await init(); },
+  destroy() { if (ccStatusTimer) { clearInterval(ccStatusTimer); ccStatusTimer = null; } },
+});
 })();

@@ -92,6 +92,12 @@
     if (local) {
       const p = await api("pin.status");
       $("net-pin").textContent = p.pin || "—";
+      if ($("net-admin")) {
+        try {
+          const a = await api("admin.status");
+          $("net-admin").textContent = a.password || "—";
+        } catch (e) { $("net-admin").textContent = "—"; }
+      }
       const box = $("pin-blocked-box");
       if (box) box.classList.toggle("hidden", !p.blocked);
     } else {
@@ -173,6 +179,19 @@
           const d = await api("pin.regen");
           $("net-pin").textContent = d.pin;
           toast("新 PIN：" + d.pin);
+        } catch (e) { toast(e.message); }
+      });
+    }
+    if ($("net-admin")) {
+      $("net-admin").style.cursor = "pointer";
+      $("net-admin").title = "点击修改管理密码";
+      $("net-admin").addEventListener("click", async () => {
+        const pw = prompt("新的管理密码（至少 6 位）");
+        if (!pw) return;
+        try {
+          const d = await api("admin.set", { password: pw });
+          $("net-admin").textContent = d.password;
+          toast("管理密码已更新");
         } catch (e) { toast(e.message); }
       });
     }
@@ -278,7 +297,8 @@
     });
   }
 
-  document.addEventListener("DOMContentLoaded", async () => {
+  registerPage("settings", {
+  async init() {
     bind();
     // 远端静态站靠 URL 决定显示哪一栏（本机是服务端渲染好的；页面切换按钮已按要求去掉）
     const raw = (location.pathname.replace(/\/$/, "").split("/").pop() || "personal");
@@ -306,5 +326,6 @@
       if ($("tab-network")) await loadNetwork();
     } catch (e) { toast(e.message); }
     CC.fillDrawer();
-  });
+  },
+});
 })();

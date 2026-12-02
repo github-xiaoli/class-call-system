@@ -1,0 +1,31 @@
+<!-- cc-main-class: page-wrap -->
+  <section class="panel">
+    <h2>本机身份</h2>
+    <div class="kv"><span class="k">设备识别码</span><span class="v mono" id="self-code">—</span></div>
+    <div class="kv"><span class="k">主机名</span><span class="v" id="self-host">—</span></div>
+    <div class="kv"><span class="k">设备名</span><span class="v" id="self-name">—</span></div>
+    <p class="hint">主机名是手机在校外输入的名字（如 cc-1a2b3c），由本机识别码向信令服务器申领，不会重复。</p>
+  </section>
+
+  <section class="panel">
+    <h2>新建设备</h2>
+    <div class="form-grid">
+      <label>设备识别码 <input id="new-code" maxlength="24" placeholder="本机已自动填好" /></label>
+      <label>主机名 <input id="new-host" maxlength="24" placeholder="例如 cc-1a2b3c" /></label>
+      <label>设备名 <input id="new-name" maxlength="40" placeholder="例如 三年二班教室电脑" /></label>
+    </div>
+    <div class="pad-row" style="display:flex;gap:8px;margin-top:10px">
+      <button id="btn-add" class="btn primary">新建设备</button>
+      <button id="btn-reclaim" class="btn ghost">重新申领本机主机名</button>
+    </div>
+    <p class="hint" id="add-msg"></p>
+  </section>
+
+  <section class="panel">
+    <h2>设备列表 <span class="badge" id="dev-count">0</span></h2>
+    <table class="dev-table">
+      <thead><tr><th>设备名</th><th>主机名</th><th>识别码</th><th>操作</th></tr></thead>
+      <tbody id="dev-body"></tbody>
+    </table>
+    <div id="dev-empty" class="empty">还没有设备</div>
+  </section>

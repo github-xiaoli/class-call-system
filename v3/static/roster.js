@@ -142,9 +142,11 @@
     $("btn-clear-all").addEventListener("click", clearAll);
   }
 
-  document.addEventListener("DOMContentLoaded", async () => {
+  registerPage("roster", {
+  async init() {
     bind();
     try { await load(); } catch (e) { toast(e.message); }
     CC.fillDrawer();
-  });
+  },
+});
 })();

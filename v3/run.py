@@ -37,6 +37,41 @@ def _child() -> int:
     except Exception as exc:  # noqa: BLE001
         print("[迁移] 旧数据导入失败（不影响使用）：", exc)
 
+    # 启动即用「设备标识码」认领主机名：先离线写进配置，再后台向信令服务器申领
+    try:
+        from core.api import ensure_identity
+        from core.device import default_hostname, machine_code, normalize_hostname
+
+        code = str(CONFIG.get("device_code") or "") or machine_code()
+        hostname = normalize_hostname(str(CONFIG.get("hostname") or "")) or default_hostname(code)
+        CONFIG.update({"device_code": code, "hostname": hostname})
+        print("[身份] 设备标识码 %s → 主机名 %s" % (code, hostname))
+
+        def _claim_identity():
+            for attempt in range(3):
+                try:
+                    info = ensure_identity(force=True)
+                    if info.get("claimed"):
+                        print("[身份] 已在云端登记：%s（%s）" % (info["hostname"], info["name"]))
+                        return
+                    print("[身份] 云端登记失败：%s" % (info.get("error") or "未知原因"))
+                except Exception as exc:  # noqa: BLE001
+                    print("[身份] 云端登记异常：%s" % exc)
+                time.sleep(5)
+            # 三次都失败：本机弹窗警告
+            from core import desktop_ui
+
+            desktop_ui.notify_error(
+                "这台电脑还没有在服务器上登记（校外将连不上）。",
+                "1) 检查这台电脑能不能上网（要访问 signal.xhzx.qzz.io）；\n"
+                "2) 打开「设备管理」点「重新申领本机主机名」；\n"
+                "3) 申领成功后手机用「主机名 + PIN」连接。",
+            )
+
+        threading.Thread(target=_claim_identity, name="claim-identity", daemon=True).start()
+    except Exception as exc:  # noqa: BLE001
+        print("[身份] 初始化失败（不影响局域网使用）：", exc)
+
     cfg = CONFIG.as_dict()
     port = int(cfg.get("port") or 8848)
     host = cfg.get("host") or "0.0.0.0"

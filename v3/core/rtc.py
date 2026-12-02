@@ -323,13 +323,28 @@ class RtcHost:
             self._error = msg
             STORE.log("p2p.reject", msg)
             if "未在云端登记" in msg or "缺少设备识别码" in msg:
+                ok = False
                 try:
                     from .api import ensure_identity
 
-                    ensure_identity(force=True)
-                    STORE.log("p2p.reclaim", "已重新申领主机名，准备重连")
+                    info = ensure_identity(force=True)
+                    ok = bool(info.get("claimed"))
+                    STORE.log("p2p.reclaim", "重新申领：%s" % ("成功" if ok else info.get("error")))
                 except Exception as exc:  # noqa: BLE001
                     STORE.log("p2p.reclaim", "重新申领失败：%s" % exc)
+                if not ok:
+                    CONFIG.update({"device_registered": False})
+                    try:
+                        from . import desktop_ui
+
+                        desktop_ui.notify_error(
+                            "服务器上还没有这台电脑的设备记录，校外连接已被拒绝。",
+                            "1) 打开本机「设备管理」，点「重新申领本机主机名」；\n"
+                            "2) 确认这台电脑能上网（要访问 signal.xhzx.qzz.io）；\n"
+                            "3) 申领成功后，手机用页面上显示的主机名 + PIN 连接。",
+                        )
+                    except Exception:  # noqa: BLE001
+                        pass
                 await asyncio.sleep(3)
 
     async def _drop_peer(self, viewer_id: str) -> None:

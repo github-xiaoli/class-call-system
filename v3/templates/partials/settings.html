@@ -1,0 +1,149 @@
+<!-- cc-main-class: page-wrap -->
+  <!-- ============================ 个性化 ============================ -->
+  <section class="panel {{ '' if active == 'personal' else 'hidden' }}" id="tab-personal">
+    <h2>叫号语音</h2>
+    <div class="form-row">
+      <label>叫号语模板</label>
+      <textarea id="set-phrase" rows="3"></textarea>
+      <p class="hint">占位符：%number% 学号 · %name% 姓名 · %note% 备注 · %teacher% 老师名称</p>
+      <p class="hint">预览：<span id="phrase-preview" class="preview"></span></p>
+    </div>
+    <div class="form-grid">
+      <label>播放次数 <input id="set-play-count" type="number" min="1" max="10" value="1" /></label>
+      <label>语音引擎
+        <select id="set-tts-engine">
+          <option value="auto">自动（推荐）：有网用自然语音，无网自动离线</option>
+          <option value="edge">自然语音（需联网，微软晓晓）</option>
+          <option value="comtypes">离线语音（系统 SAPI 发音人）</option>
+        </select>
+      </label>
+      <label>发音人 <select id="set-tts-voice"></select></label>
+      <label>语速 <input id="set-tts-rate" type="number" min="-50" max="50" step="5" value="0" /></label>
+    </div>
+    <div class="form-grid">
+      <label class="checkbox"><input id="set-prompt-enabled" type="checkbox" /> 叫号前播放提示音</label>
+      <label>提示音
+        <select id="set-prompt-sound">
+          <option value="beep">系统“叮”声</option>
+          <option value="none">无</option>
+          <option value="custom">自定义 WAV</option>
+        </select>
+      </label>
+      <label>自定义提示音 <input id="set-sound-file" type="file" accept=".wav" class="inline" /></label>
+    </div>
+    <div class="form-grid">
+      <label class="checkbox"><input id="set-volume-enabled" type="checkbox" /> 叫号时切换系统音量</label>
+      <label>叫号音量
+        <span class="unit"><input id="set-volume" type="number" min="0" max="100" value="100" /><em>%</em></span>
+      </label>
+      <label>重复叫号提醒
+        <select id="set-dup">
+          <option value="0">不提醒</option>
+          <option value="5">5 分钟内算重复（推荐）</option>
+          <option value="10">10 分钟内算重复</option>
+          <option value="30">30 分钟内算重复</option>
+        </select>
+      </label>
+    </div>
+    <div class="modal-foot" style="padding-left:0"><button id="btn-save-personal" class="btn primary">保存设置</button></div>
+  </section>
+
+  <!-- ============================ 内网服务 ============================ -->
+  <section class="panel {{ '' if active == 'network' else 'hidden' }}" id="tab-network">
+    <h2>局域网访问</h2>
+    <div class="kv"><span class="k">本机打开</span><span class="v" id="net-local">—</span></div>
+    <div class="kv"><span class="k">手机/平板</span><span class="v" id="net-lan">—</span></div>
+    <div class="kv"><span class="k">PIN 码</span><span class="v pin-big" id="net-pin">—</span></div>
+    <div class="kv"><span class="k">管理密码</span><span class="v" id="net-admin">—</span></div>
+    <div class="form-grid">
+      <label>端口 <input id="set-port" type="number" min="1" max="65535" /></label>
+      <label class="checkbox"><input id="set-pin-required" type="checkbox" /> 局域网访问需要 PIN</label>
+    </div>
+    <p class="hint">改端口后需要重启软件才生效。PIN 只保存在这台电脑上，不上传任何服务器。<br>
+      「管理密码」用于打开设备管理页（校外也能打开，但没有密码进不去），只在服务端校验。</p>
+    <div id="pin-blocked-box" class="hidden" style="border:1px solid #f2d3d3;background:#fef2f2;border-radius:10px;padding:12px;margin:10px 0">
+      <b style="color:#b3261e">外部访问已关闭</b>
+      <p class="hint" style="margin:6px 0 8px">PIN 输错次数过多，局域网和校外访问都已停止。重新开启后会换一个新的 PIN。</p>
+      <button id="btn-unblock" class="btn danger">重新开启外部访问（并换新 PIN）</button>
+    </div>
+    <div class="form-grid">
+      <label class="checkbox"><input id="set-autostart" type="checkbox" /> 开机自动启动（开机后自动开好服务）</label>
+      <label>改成新的 6 位 PIN <input id="set-new-pin" type="text" inputmode="numeric" maxlength="6" placeholder="留空表示不改" /></label>
+      <div style="display:flex;gap:8px;align-items:flex-end">
+        <button id="btn-set-pin" class="btn">保存新 PIN</button>
+        <button id="btn-regen-pin" class="btn ghost">随机重新生成</button>
+      </div>
+    </div>
+    <p class="hint">改 PIN、重新生成只能在教室电脑本机上操作。</p>
+
+    <hr style="margin:18px 0;border:none;border-top:1px solid #e5e7eb">
+    <h2>外网 P2P 直连</h2>
+    <div class="kv"><span class="k">主机名</span><span class="v pin-big" id="net-room">—</span></div>
+    <div class="kv"><span class="k">校外访问页</span><span class="v" id="net-remote-url">—</span></div>
+    <div class="form-grid">
+      <label class="checkbox"><input id="set-p2p-enabled" type="checkbox" /> 启用 P2P 直连（手机在校外用连接码接入）</label>
+      <label>校外访问页地址 <input id="set-remote-url" type="text" placeholder="https://classcaller.pages.dev" /></label>
+      <label>信令服务 <input id="set-signal-url" type="text" placeholder="wss://signal.xhzx.qzz.io" /></label>
+    </div>
+    <p class="hint">
+      直连说明：音视频和文件全部在「这台电脑」和「手机」之间点对点传输，信令服务器只负责帮双方互相找到对方，
+      <b>不转发、不保存任何画面、声音、文件、名册数据</b>。没有中继服务器，所以两边网络太严（比如都只允许 443 出网）时可能连不上。
+    </p>
+    <p class="hint" id="p2p-state"></p>
+    <div class="modal-foot" style="padding-left:0">
+      <button id="btn-save-network" class="btn primary">保存设置</button>
+      <button id="btn-p2p-toggle" class="btn ghost">启动 P2P</button>
+    </div>
+  </section>
+
+  <!-- ============================ 监控和远控 ============================ -->
+  <section class="panel {{ '' if active == 'control' else 'hidden' }}" id="tab-control">
+    <h2>屏幕监控与远程控制</h2>
+    <div class="form-grid">
+      <label>监控画质
+        <select id="set-monitor-quality">
+          <option value="smooth">流畅（省流量）</option>
+          <option value="standard">标准（推荐）</option>
+          <option value="hd">高清（占带宽）</option>
+        </select>
+      </label>
+      <label>双指手势
+        <select id="set-gesture">
+          <option value="zoom_scroll">缩放 / 滚动（推荐）</option>
+          <option value="touch">真实触摸注入</option>
+        </select>
+      </label>
+      <label>手机触控方式
+        <select id="set-remote-touch">
+          <option value="auto">自动（推荐）</option>
+          <option value="touch">只用触摸注入</option>
+          <option value="mouse">只用鼠标（最兼容）</option>
+        </select>
+      </label>
+    </div>
+    <p class="hint">画质越高越清晰，也越吃 Wi-Fi 带宽；手机看讲台建议「高清」，网络差就选「流畅」。</p>
+    <div class="modal-foot" style="padding-left:0"><button id="btn-save-control" class="btn primary">保存设置</button></div>
+  </section>
+  <!-- ============================ 软件升级 ============================ -->
+  <section class="panel {{ '' if active == 'update' else 'hidden' }}" id="tab-update">
+    <h2>软件升级</h2>
+    <div class="form-grid">
+      <label>当前版本 <span class="badge" id="up-version">—</span></label>
+      <label>升级通道
+        <select id="up-channel">
+          <option value="stable">稳定版（stable，推荐）</option>
+          <option value="beta">测试版（beta）</option>
+          <option value="dev">内测版（dev）</option>
+        </select>
+      </label>
+    </div>
+    <p class="hint">通道向下兼容：dev 能收到 dev/beta/stable，beta 收到 beta/stable，stable 只收 stable。</p>
+    <div class="form-grid">
+      <button id="btn-up-check" class="btn">检查更新</button>
+      <button id="btn-up-start" class="btn primary hidden">立即升级</button>
+      <button id="btn-up-rollback" class="btn ghost">回滚上次升级</button>
+    </div>
+    <p class="hint" id="up-state"></p>
+    <p class="hint" id="up-notes"></p>
+    <p class="hint">升级包来自 GitHub Releases（多个镜像自动重试），升级完成后软件会自动重启，名条和记录都在 data/ 里，不会丢。</p>
+  </section>

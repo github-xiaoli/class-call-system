@@ -21,16 +21,49 @@ QUALITY = {
 _CAM_CACHE: dict = {"ts": 0.0, "list": []}
 
 
+def camera_names() -> list[str]:
+    """取摄像头的真实名称（DirectShow 枚举顺序，和 OpenCV 的 index 一致）。"""
+    try:
+        from pygrabber.dshow_graph import FilterGraph
+
+        names = [str(n).strip() for n in FilterGraph().get_input_devices()]
+        if names:
+            return names
+    except Exception:  # noqa: BLE001
+        pass
+    # 退路：WMI 里列系统摄像头（顺序可能不完全一致，但名字是真的）
+    try:
+        import subprocess
+
+        out = subprocess.run(
+            ["powershell", "-NoProfile", "-NonInteractive", "-Command",
+             "Get-CimInstance Win32_PnPEntity | Where-Object { $_.PNPClass -in @('Camera','Image') } | "
+             "Select-Object -ExpandProperty Name"],
+            capture_output=True, text=True, timeout=15,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+        names = [x.strip() for x in (out.stdout or "").splitlines() if x.strip()]
+        if names:
+            return names
+    except Exception:  # noqa: BLE001
+        pass
+    return []
+
+
 def list_cameras(max_index: int = 6, refresh: bool = False) -> list[dict]:
     """探测可用摄像头（结果缓存 30 秒，探测本身要 0.3~1 秒）。"""
     now = time.time()
     if not refresh and _CAM_CACHE["list"] and now - _CAM_CACHE["ts"] < 30:
         return _CAM_CACHE["list"]
     out: list[dict] = []
+    names = camera_names()
     try:
         import cv2
     except ImportError:
-        return [{"index": 0, "name": "默认摄像头"}]
+        return [{"index": 0, "name": names[0] if names else "默认摄像头"}]
+
+    def label(i: int) -> str:
+        return names[i] if 0 <= i < len(names) else "摄像头 %d" % (i + 1)
     for i in range(max_index):
         cap = None
         try:
@@ -38,7 +71,7 @@ def list_cameras(max_index: int = 6, refresh: bool = False) -> list[dict]:
             if cap and cap.isOpened():
                 ok, _ = cap.read()
                 if ok:
-                    out.append({"index": i, "name": "摄像头 %d" % (i + 1)})
+                    out.append({"index": i, "name": label(i)})
         except Exception:  # noqa: BLE001
             pass
         finally:
@@ -48,7 +81,13 @@ def list_cameras(max_index: int = 6, refresh: bool = False) -> list[dict]:
             except Exception:  # noqa: BLE001
                 pass
     if not out:
-        out = [{"index": 0, "name": "默认摄像头"}]
+        out = [{"index": 0, "name": names[0] if names else "默认摄像头"}]
+    elif names:
+        # 探测失败但名字表里有更多项：把名字表里没打开成功的那几项也标出来（仅展示，不选）
+        opened = {c["index"] for c in out}
+        for i, nm in enumerate(names):
+            if i not in opened and i < max_index:
+                pass
     _CAM_CACHE["list"] = out
     _CAM_CACHE["ts"] = now
     return out

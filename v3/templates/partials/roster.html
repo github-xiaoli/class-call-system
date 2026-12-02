@@ -1,0 +1,40 @@
+<!-- cc-main-class: page-wrap -->
+<div class="wrap">
+  <div class="card">
+    <div class="row">
+      <input id="add-number" type="text" placeholder="学号" />
+      <input id="add-name" type="text" placeholder="姓名" />
+      <button id="btn-add" class="btn primary">添加</button>
+      <button id="btn-import" class="btn ghost"><svg class="ic-btn"><use href="#ic-upload"/></svg>导入 CSV</button>
+      <input id="csv-file" type="file" accept=".csv,.txt,text/csv" style="display:none" />
+      <span class="hint" id="msg"></span>
+    </div>
+    <p class="hint">CSV 支持两列：学号,姓名（可带表头）。导入后自动按学号排序，同学号会覆盖。</p>
+
+    <div id="csv-panel" class="hidden">
+      <div class="row">
+        <label class="hint">学号列 <select id="csv-number-col"></select></label>
+        <label class="hint">姓名列 <select id="csv-name-col"></select></label>
+        <label class="hint">方式
+          <select id="csv-mode">
+            <option value="append">追加（同名同学号覆盖）</option>
+            <option value="replace">覆盖全部</option>
+          </select>
+        </label>
+        <label class="hint"><input id="csv-has-header" type="checkbox" checked /> 首行是表头</label>
+      </div>
+      <p class="hint" id="csv-summary"></p>
+      <div class="preview"><table id="csv-preview"></table></div>
+      <div class="row" style="margin-top:10px">
+        <button id="btn-csv-import" class="btn primary">确认导入</button>
+        <button id="btn-csv-cancel" class="btn ghost">取消</button>
+      </div>
+    </div>
+
+    <ol class="list" id="list"></ol>
+    <p class="hint" id="summary"></p>
+    <div class="row" style="margin:14px 0 0">
+      <button id="btn-clear-all" class="btn danger">清空全部名条</button>
+    </div>
+  </div>
+</div>

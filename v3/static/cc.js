@@ -411,6 +411,34 @@ const CC = (() => {
   /* -------------------------------------------------------------------- 杂项 */
   function fmtCount(n) { return (n || 0).toLocaleString("zh-CN"); }
 
+  /** 云端还没登记这台电脑 → 顶部固定警告条（图省事，所有页面都能看到） */
+  function deviceWarning(registered) {
+    const exists = document.getElementById("cc-dev-warn");
+    if (registered) {
+      if (exists) exists.remove();
+      return;
+    }
+    if (exists || state.remote) return;
+    const bar = document.createElement("div");
+    bar.id = "cc-dev-warn";
+    bar.style.cssText = "position:fixed;left:0;right:0;top:0;z-index:90;background:#fef2f2;"
+      + "border-bottom:1px solid #f2d3d3;color:#b3261e;font:13px/1.5 'Microsoft YaHei',system-ui;"
+      + "padding:8px 12px;display:flex;gap:10px;align-items:center;justify-content:center;"
+      + "box-shadow:0 2px 8px rgba(20,40,90,.12)";
+    bar.innerHTML = '<span>⚠️ 服务器上还没有这台电脑的设备记录，校外手机暂时连不上。</span>'
+      + '<button id="cc-dev-warn-go" class="btn danger small">去设备管理</button>'
+      + '<button id="cc-dev-warn-x" class="btn ghost small">知道了</button>';
+    document.body.appendChild(bar);
+    document.body.style.paddingTop = "44px";
+    const go = document.getElementById("cc-dev-warn-go");
+    if (go) go.addEventListener("click", () => { if (window.ccGo) ccGo("devices"); else location.href = "/devices"; });
+    const x = document.getElementById("cc-dev-warn-x");
+    if (x) x.addEventListener("click", () => {
+      bar.remove();
+      document.body.style.paddingTop = "";
+    });
+  }
+
   async function fillDrawer() {
     try {
       const s = await api("status");
@@ -435,6 +463,7 @@ const CC = (() => {
       }
       const tn = $("teacher-name");
       if (tn && !tn.value) tn.value = s.teacher || "";
+      deviceWarning(s.device_registered !== false);
       return s;
     } catch (e) { return null; }
   }
@@ -477,6 +506,7 @@ const CC = (() => {
   return {
     state, $, esc, api, session, toast, viewer, fmtCount, fillDrawer, gotoLogin,
     remoteBoot,
+    deviceWarning,
     downloadFile, uploadFiles, connectDialog, switchDevice, devices, rememberDevice,
     forgetDevice, mountSwitchButton, st_hostname,
   };

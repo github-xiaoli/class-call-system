@@ -1,18 +1,74 @@
-﻿/* 设备管理（只在本机可用）：新建 / 重命名 / 删除 / 重新申领 */
+/* 设备管理（需要「管理密码」，服务端校验）：新建 / 重命名 / 删除 / 重新申领
+ *
+ * 密码不靠前端藏：所有 device.* 命令都要带服务端签发的管理令牌，
+ * 没令牌一律 403（HTTP 和 P2P 走同一套）。
+ */
 (() => {
   const { $, api, toast, esc } = CC;
+  const SS = "cc_admin_token";
   let list = [];
 
+  function token() { return sessionStorage.getItem(SS) || ""; }
+
+  async function guarded(cmd, payload) {
+    const body = Object.assign({}, payload || {}, { _admin: token() });
+    return api(cmd, body);
+  }
+
+  async function unlock(pw) {
+    const d = await api("admin.login", { password: pw });
+    sessionStorage.setItem(SS, d.token);
+    return d.token;
+  }
+
+  /* --------------------------------------------------------------- 锁屏 */
+  function renderLock(msg) {
+    const main = document.getElementById("cc-view");
+    main.className = "page-wrap";
+    main.innerHTML =
+      '<section class="panel" style="max-width:420px;margin:40px auto">' +
+      "<h2>设备管理</h2>" +
+      '<p class="hint">这个页面需要管理密码。密码在教室电脑的「设置 → 内网服务」里。</p>' +
+      '<div class="cc-row" style="margin-top:12px">' +
+      '<span class="cc-row-label">管理密码</span>' +
+      '<input id="dev-pw" type="password" maxlength="64" placeholder="请输入管理密码" />' +
+      '<button id="dev-go" class="btn primary">进入</button>' +
+      "</div>" +
+      '<p class="hint" id="dev-msg" style="min-height:20px;margin-top:8px">' + esc(msg || "") + "</p>" +
+      "</section>";
+    const input = document.getElementById("dev-pw");
+    const go = document.getElementById("dev-go");
+    const submit = async () => {
+      const pw = input.value.trim();
+      if (!pw) return;
+      go.disabled = true;
+      go.textContent = "验证中…";
+      try {
+        await unlock(pw);
+        toast("验证通过");
+        // 不刷新整页（刷新会重新建连）：直接让路由把这一页重画一遍
+        if (window.navigate) navigate("devices", false);
+        else location.reload();
+      } catch (e) {
+        document.getElementById("dev-msg").textContent = e.message || "密码不对";
+        go.disabled = false;
+        go.textContent = "进入";
+      }
+    };
+    go.addEventListener("click", submit);
+    input.addEventListener("keydown", (e) => { if (e.key === "Enter") submit(); });
+    setTimeout(() => input.focus(), 80);
+  }
+
+  /* --------------------------------------------------------------- 列表 */
   async function load() {
-    const d = await api("device.list");
+    const d = await guarded("device.list");
     list = d.devices || [];
     $("self-code").textContent = d.self_code || "—";
     $("self-host").textContent = d.hostname || "—";
     $("self-name").textContent = d.device_name || "—";
     const code = $("new-code");
-    if (!code.value) code.value = d.self_code || "";
-    const host = $("new-host");
-    if (!host.value) host.value = "";
+    if (code && !code.value) code.value = d.self_code || "";
     render();
   }
 
@@ -24,7 +80,7 @@
     list.forEach((d) => {
       const tr = document.createElement("tr");
       tr.innerHTML =
-        '<td>' + esc(d.name || "") + (d.is_self ? ' <span class="dev-tag">本机</span>' : "") + "</td>" +
+        "<td>" + esc(d.name || "") + (d.is_self ? ' <span class="dev-tag">本机</span>' : "") + "</td>" +
         '<td class="mono">' + esc(d.hostname || "") + "</td>" +
         '<td class="mono">' + esc(d.code || "") + "</td>";
       const td = document.createElement("td");
@@ -52,7 +108,7 @@
     if (!code || !hostname || !name) { $("add-msg").textContent = "三项都要填"; return; }
     $("add-msg").textContent = "正在向信令服务器申领…";
     try {
-      await api("device.add", { code, hostname, name });
+      await guarded("device.add", { code, hostname, name });
       $("add-msg").textContent = "已新建设备：" + name;
       $("new-host").value = "";
       $("new-name").value = "";
@@ -67,7 +123,7 @@
     const name = prompt("新的设备名", d.name || "");
     if (!name || name === d.name) return;
     try {
-      await api("device.rename", { code: d.code, name });
+      await guarded("device.rename", { code: d.code, name });
       toast("已重命名");
       await load();
     } catch (e) { toast(e.message); }
@@ -76,7 +132,7 @@
   async function remove(d) {
     if (!confirm("删除设备「" + (d.name || d.hostname) + "」？主机名会一并释放。")) return;
     try {
-      await api("device.delete", { code: d.code });
+      await guarded("device.delete", { code: d.code });
       toast("已删除");
       await load();
     } catch (e) { toast(e.message); }
@@ -84,19 +140,29 @@
 
   async function reclaim() {
     try {
-      const d = await api("device.reclaim");
+      const d = await guarded("device.reclaim");
       toast("本机主机名：" + d.hostname);
       await load();
     } catch (e) { toast(e.message); }
   }
 
-  document.addEventListener("DOMContentLoaded", async () => {
-    await CC.session();
-    try {
-      await load();
-    } catch (e) { toast(e.message); }
-    $("btn-add").addEventListener("click", add);
-    $("btn-reclaim").addEventListener("click", reclaim);
-    CC.fillDrawer();
+  registerPage("devices", {
+    async init() {
+      await CC.session();
+      if (!token()) { renderLock(); return; }
+      try {
+        await load();
+      } catch (e) {
+        if (e.code === "need_admin") {
+          sessionStorage.removeItem(SS);
+          renderLock("登录已过期，请重新输入管理密码");
+          return;
+        }
+        toast(e.message);
+      }
+      $("btn-add").addEventListener("click", add);
+      $("btn-reclaim").addEventListener("click", reclaim);
+      CC.fillDrawer();
+    },
   });
 })();

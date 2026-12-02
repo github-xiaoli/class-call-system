@@ -87,7 +87,8 @@
     }, { passive: false });
   }
 
-  document.addEventListener("DOMContentLoaded", async () => {
+  registerPage("remote", {
+  async init() {
     window.__CC_MODE = "screen";   // 远程控制要的是屏幕
     await CC.session();
     CC.mountSwitchButton();
@@ -100,5 +101,11 @@
     });
     window.addEventListener("beforeunload", () => { if (view) view.stop(); });
     CC.fillDrawer();
-  });
+  },
+  destroy() {
+    active = false;
+    if (view) { try { view.stop(); } catch (e) { /* ignore */ } }
+    view = null;
+  },
+});
 })();

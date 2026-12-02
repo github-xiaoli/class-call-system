@@ -20,7 +20,8 @@
     } catch (e) { toast(e.message); }
   }
 
-  document.addEventListener("DOMContentLoaded", () => {
+  registerPage("logs", {
+  async init() {
     $("btn-refresh").addEventListener("click", load);
     $("btn-clear").addEventListener("click", async () => {
       if (!confirm("确定清空日志吗？")) return;
@@ -28,5 +29,6 @@
     });
     load();
     CC.fillDrawer();
-  });
+  },
+});
 })();

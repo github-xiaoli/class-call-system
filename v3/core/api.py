@@ -29,7 +29,6 @@ SOUND_DIR = DATA_DIR / "sounds"
 LOCAL_ONLY = {
     "pin.set", "pin.regen", "pin.unblock",
     "app.restart", "app.autostart", "sound.upload",
-    "device.add", "device.rename", "device.delete", "device.reclaim",
     "update.start", "update.rollback", "update.channel",
 }
 
@@ -70,6 +69,7 @@ def cmd_status(ctx, payload=None) -> dict:
         "remote_url": cfg.get("remote_url", ""),
         "pin_required": bool(cfg.get("pin_required_lan")),
         "pin_blocked": PIN.blocked(),
+        "device_registered": bool(cfg.get("device_registered")),
         "local": bool(ctx.get("local")),
     }
 
@@ -274,6 +274,43 @@ def cmd_pin_unblock(ctx, payload=None) -> dict:
     return st
 
 
+# ------------------------------------------------------------ 管理密码（设备管理）
+def _need_admin(payload: dict) -> None:
+    """device.* 一律要管理令牌；令牌由服务端签发校验，前端藏东西不算数。"""
+    from .admin import ADMIN
+
+    token = str((payload or {}).get("_admin") or "")
+    if not ADMIN.check(token):
+        raise ApiError("需要管理密码", code="need_admin", status=403)
+
+
+def cmd_admin_login(ctx, payload) -> dict:
+    from .admin import ADMIN
+
+    pw = str(payload.get("password") or "")
+    if not ADMIN.verify(pw):
+        STORE.log("admin.login", "管理密码错误")
+        raise ApiError("管理密码不对", code="bad_admin", status=401)
+    STORE.log("admin.login", "管理密码验证通过")
+    return {"token": ADMIN.issue(), "ttl": 7200}
+
+
+def cmd_admin_status(ctx, payload=None) -> dict:
+    from .admin import ADMIN
+
+    st = ADMIN.status()
+    st["password"] = ADMIN.plain() if ctx.get("local") else None
+    return st
+
+
+def cmd_admin_set(ctx, payload) -> dict:
+    from .admin import ADMIN
+
+    pw = ADMIN.set_password(_need(payload, "password"))
+    STORE.log("admin.set", "管理密码已更新")
+    return {"password": pw}
+
+
 # -------------------------------------------------------------------- devices
 def cmd_device_self(ctx, payload=None) -> dict:
     """返回本机身份（识别码 / 主机名 / 设备名），必要时自动申领主机名。"""
@@ -388,6 +425,8 @@ def ensure_identity(force: bool = False) -> dict:
                     CONFIG.update({"hostname": hostname})
                 else:
                     err = err2 or err
+    if claimed:
+        CONFIG.update({"device_registered": True})
     row = STORE.device_upsert(code, hostname, name, is_self=True)
     STORE.device_mark_self(code)
     info = {
@@ -395,6 +434,7 @@ def ensure_identity(force: bool = False) -> dict:
         "hostname": hostname,
         "name": name,
         "claimed": claimed,
+        "registered": claimed,
         "error": err,
         "device": row,
     }
@@ -730,6 +770,14 @@ def cmd_sound_upload(ctx, payload) -> dict:
     return {"config": cfg}
 
 
+def _device_guard(fn):
+    """给 device.* 套一层管理令牌校验。"""
+    def wrapped(ctx, payload=None):
+        _need_admin(payload or {})
+        return fn(ctx, payload or {})
+    return wrapped
+
+
 COMMANDS = {
     "status": cmd_status,
     "roster.list": cmd_roster_list,
@@ -748,12 +796,15 @@ COMMANDS = {
     "pin.set": cmd_pin_set,
     "pin.regen": cmd_pin_regen,
     "pin.unblock": cmd_pin_unblock,
-    "device.self": cmd_device_self,
-    "device.list": cmd_device_list,
-    "device.add": cmd_device_add,
-    "device.rename": cmd_device_rename,
-    "device.delete": cmd_device_delete,
-    "device.reclaim": cmd_device_reclaim,
+    "admin.login": cmd_admin_login,
+    "admin.status": cmd_admin_status,
+    "admin.set": cmd_admin_set,
+    "device.self": _device_guard(cmd_device_self),
+    "device.list": _device_guard(cmd_device_list),
+    "device.add": _device_guard(cmd_device_add),
+    "device.rename": _device_guard(cmd_device_rename),
+    "device.delete": _device_guard(cmd_device_delete),
+    "device.reclaim": _device_guard(cmd_device_reclaim),
     "fs.drives": cmd_fs_drives,
     "fs.list": cmd_fs_list,
     "fs.mkdir": cmd_fs_mkdir,
