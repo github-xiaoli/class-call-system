@@ -5,10 +5,31 @@
  */
 (() => {
   const { $, api, toast, esc } = CC;
-  const SS = "cc_admin_token";
+  const LS_TOK = "cc_admin_token";     // 存在 localStorage：2 小时内再进页面不用重输
+  const LS_EXP = "cc_admin_exp";
   let list = [];
 
-  function token() { return sessionStorage.getItem(SS) || ""; }
+  function token() {
+    const t = localStorage.getItem(LS_TOK) || "";
+    const exp = parseInt(localStorage.getItem(LS_EXP) || "0", 10);
+    if (!t) return "";
+    if (exp && Date.now() > exp) {          // 过期就清掉，别拿旧令牌硬试
+      localStorage.removeItem(LS_TOK);
+      localStorage.removeItem(LS_EXP);
+      return "";
+    }
+    return t;
+  }
+
+  function saveToken(tok, exp) {
+    localStorage.setItem(LS_TOK, tok);
+    if (exp) localStorage.setItem(LS_EXP, String(exp));
+  }
+
+  function dropToken() {
+    localStorage.removeItem(LS_TOK);
+    localStorage.removeItem(LS_EXP);
+  }
 
   async function guarded(cmd, payload) {
     const body = Object.assign({}, payload || {}, { _admin: token() });
@@ -17,7 +38,7 @@
 
   async function unlock(pw) {
     const d = await api("admin.login", { password: pw });
-    sessionStorage.setItem(SS, d.token);
+    saveToken(d.token, d.exp);
     return d.token;
   }
 
@@ -62,7 +83,15 @@
 
   /* --------------------------------------------------------------- 列表 */
   async function load() {
-    const d = await guarded("device.list");
+    let d;
+    try {
+      d = await guarded("device.list");
+    } catch (e) {
+      // 云端对象冷启动偶尔会慢一拍，重试一次再说
+      if (e.code === "need_admin") throw e;
+      await new Promise((r) => setTimeout(r, 1200));
+      d = await guarded("device.list");
+    }
     list = d.devices || [];
     $("self-code").textContent = d.self_code || "—";
     $("self-host").textContent = d.hostname || "—";
@@ -154,7 +183,7 @@
         await load();
       } catch (e) {
         if (e.code === "need_admin") {
-          sessionStorage.removeItem(SS);
+          dropToken();
           renderLock("登录已过期，请重新输入管理密码");
           return;
         }

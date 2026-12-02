@@ -14,7 +14,9 @@
       $("status-dot").className = "dot " + (s.lan_ips && s.lan_ips.length ? "ok" : "err");
       state.teacher = s.teacher || state.teacher;
       const chip = $("chip-name");
-      if (chip) chip.textContent = s.hostname ? "主机名 " + s.hostname : "内网服务";
+      // 和原版界面保持一致：本机就写「PIN」，校外写着「已连接」
+      if (chip) chip.textContent = CC.state.remote ? "已连接" : "PIN";
+      if (chip) chip.title = s.hostname ? "主机名 " + s.hostname : "内网服务与 PIN";
     } catch (e) {
       $("status-dot").className = "dot err";
     }
