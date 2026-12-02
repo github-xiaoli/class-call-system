@@ -1,0 +1,219 @@
+/* 叫号主界面 */
+(() => {
+  const { $, api, toast, esc } = CC;
+  const state = { roster: [], calls: [], selected: { number: "", name: "" }, teacher: "", digits: "" };
+
+  /* ---------------------------------------------------------------- 状态条 */
+  async function loadStatus() {
+    try {
+      const s = await api("status");
+      $("call-count").textContent = s.call_count;
+      $("today-count").textContent = s.today_count;
+      $("roster-count").textContent = s.roster_count;
+      $("status-dot").className = "dot " + (s.lan_ips && s.lan_ips.length ? "ok" : "err");
+      state.teacher = s.teacher || state.teacher;
+      const chip = $("chip-name");
+      if (chip) chip.textContent = s.hostname ? "主机名 " + s.hostname : "内网服务";
+    } catch (e) {
+      $("status-dot").className = "dot err";
+    }
+  }
+
+  /* ------------------------------------------------------------------ 名条 */
+  async function loadRoster() {
+    try {
+      const d = await api("roster.list");
+      state.roster = d.roster || [];
+    } catch (e) { state.roster = []; }
+    $("roster-count").textContent = state.roster.length;
+    renderRoster();
+  }
+
+  function renderRoster() {
+    const kw = ($("search").value || "").trim().toLowerCase();
+    const ul = $("student-list");
+    ul.innerHTML = "";
+    const hit = state.roster.filter((s) => !kw
+      || String(s.number).toLowerCase().includes(kw)
+      || String(s.name).toLowerCase().includes(kw));
+    $("list-empty").classList.toggle("hidden", hit.length > 0);
+    $("list-empty").textContent = state.roster.length
+      ? "没有匹配的学生" : "暂无学生，请到「名条管理」导入 CSV 或手动添加";
+    const frag = document.createDocumentFragment();
+    hit.forEach((s) => {
+      const li = document.createElement("li");
+      li.className = "student-row";
+      li.innerHTML = '<span class="num">' + esc(s.number) + '</span><span class="nm">' + esc(s.name) + '</span>';
+      li.addEventListener("click", () => select(s.number, s.name));
+      frag.appendChild(li);
+    });
+    ul.appendChild(frag);
+  }
+
+  function select(number, name) {
+    state.selected = { number: number, name: name };
+    state.digits = String(number);
+    $("num-display").textContent = state.digits;
+    $("sel-number").textContent = number || "—";
+    $("sel-name").textContent = name || "—";
+  }
+
+  function updateSelectedDisplay() {
+    $("num-display").textContent = state.digits;
+    const hit = state.roster.find((s) => String(s.number) === String(state.digits));
+    state.selected = { number: state.digits, name: hit ? hit.name : "" };
+    $("sel-number").textContent = state.digits || "—";
+    $("sel-name").textContent = (hit && hit.name) || (state.digits ? "（名条里没有这个学号）" : "—");
+  }
+
+  function pressKey(k) {
+    if (k === "clear") state.digits = "";
+    else if (k === "back") state.digits = state.digits.slice(0, -1);
+    else if (state.digits.length < 12) state.digits += k;
+    updateSelectedDisplay();
+  }
+
+  /* ------------------------------------------------------------------ 叫号 */
+  async function doCall(force) {
+    const number = state.digits.trim();
+    if (!number) { toast("请输入或选择学号"); return; }
+    const btn = $("btn-call");
+    btn.disabled = true;
+    try {
+      const d = await api("call", {
+        number: number,
+        name: state.selected.name || "",
+        note: $("note").value.trim(),
+        teacher: state.teacher,
+        force: !!force,
+      });
+      const banner = $("call-banner");
+      banner.textContent = d.phrase;
+      banner.classList.remove("flash");
+      void banner.offsetWidth;
+      banner.classList.add("flash");
+      $("call-count").textContent = d.call_count;
+      $("today-count").textContent = d.today_count;
+      toast("已叫号：" + d.name);
+      loadCalls();
+    } catch (e) {
+      if (e.code === "duplicate" && !force) {
+        if (confirm(e.message + "\n\n点“确定”继续叫号，点“取消”返回。")) {
+          return doCall(true);
+        }
+      } else {
+        toast(e.message);
+      }
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  async function sendMessage() {
+    const text = ($("msg-text").value || "").trim();
+    if (!text) { toast("请输入消息内容"); return; }
+    try {
+      await api("message.send", { text: text, teacher: state.teacher });
+      $("msg-text").value = "";
+      toast("消息已发送，电脑端将语音读出");
+    } catch (e) { toast("发送失败：" + e.message); }
+  }
+
+  /* ------------------------------------------------------------------ 记录 */
+  async function loadCalls() {
+    try {
+      const d = await api("calls.list", { limit: 200 });
+      state.calls = d.calls || [];
+      $("call-total").textContent = d.total || 0;
+    } catch (e) { state.calls = []; }
+    renderCalls();
+  }
+
+  function renderCalls() {
+    const ul = $("call-list");
+    ul.innerHTML = "";
+    $("call-list-empty").classList.toggle("hidden", state.calls.length > 0);
+    const frag = document.createDocumentFragment();
+    state.calls.forEach((c) => {
+      const li = document.createElement("li");
+      li.className = "call-row";
+      const tail = [c.name, c.note, c.teacher].filter(Boolean).map(esc).join(" · ");
+      li.innerHTML =
+        '<span class="ct">' + esc((c.ts || "").slice(11, 16)) + "</span>" +
+        '<span class="cn">' + esc(c.number) + "</span>" +
+        '<span class="cp">' + tail + "</span>";
+      frag.appendChild(li);
+    });
+    ul.appendChild(frag);
+  }
+
+  /* ------------------------------------------------------------ 老师 / 全屏 */
+  async function saveTeacher() {
+    const name = ($("teacher-name").value || "").trim();
+    state.teacher = name;
+    try {
+      await api("settings.set", { teacher: name });
+      localStorage.setItem("cc_teacher", name);
+      toast("老师名称已保存：" + (name || "（空）"));
+      loadStatus();
+    } catch (e) { toast("保存失败：" + e.message); }
+  }
+
+  function toggleFullscreen() {
+    if (document.body.classList.contains("fs")) {
+      document.body.classList.remove("fs");
+      if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    } else {
+      document.body.classList.add("fs");
+      document.documentElement.requestFullscreen().catch(() => {});
+    }
+  }
+
+  /* -------------------------------------------------------------------- 绑定 */
+  function bind() {
+    $("numpad").addEventListener("click", (e) => {
+      const btn = e.target.closest("button[data-k]");
+      if (btn) pressKey(btn.dataset.k);
+    });
+    $("btn-call").addEventListener("click", () => doCall(false));
+    $("search").addEventListener("input", renderRoster);
+    $("btn-refresh-calls").addEventListener("click", loadCalls);
+    $("btn-clear-calls").addEventListener("click", async () => {
+      if (!confirm("确定清空全部叫号记录吗？")) return;
+      try {
+        await api("calls.clear");
+        await loadCalls();
+        loadStatus();
+        toast("叫号记录已清空");
+      } catch (e) { toast("清空失败：" + e.message); }
+    });
+    $("btn-send-msg").addEventListener("click", sendMessage);
+    $("msg-text").addEventListener("keydown", (e) => {
+      if (e.key === "Enter") { e.preventDefault(); sendMessage(); }
+    });
+    $("btn-save-teacher").addEventListener("click", saveTeacher);
+    $("teacher-name").addEventListener("change", saveTeacher);
+    $("btn-fullscreen").addEventListener("click", toggleFullscreen);
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && document.activeElement === document.body) doCall(false);
+      if (e.key === "F11") { e.preventDefault(); toggleFullscreen(); }
+    });
+    document.querySelectorAll(".numpad button").forEach((b) => b.setAttribute("type", "button"));
+  }
+
+  async function init() {
+    bind();
+    const cached = localStorage.getItem("cc_teacher");
+    if (cached) { state.teacher = cached; $("teacher-name").value = cached; }
+    await CC.session();
+    await loadStatus();
+    if (!$("teacher-name").value) $("teacher-name").value = state.teacher || "";
+    await loadRoster();
+    await loadCalls();
+    CC.fillDrawer();
+    setInterval(loadStatus, 30000);
+    $("btn-fullscreen").focus();
+  }
+
+  document.addEventListener("DOMContentLoaded", init);
+})();

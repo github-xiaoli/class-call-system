@@ -1,0 +1,364 @@
+/* P2P 直连传输层（远端页面用）—— 按「主机名 + PIN」连接
+ *
+ * 教室电脑是 WebRTC 主机；这个文件让手机通过信令找到它，然后：
+ *   - 屏幕画面 → 媒体轨道（<video>，再由页面画到 canvas）
+ *   - 所有命令   → 数据通道，格式与 /api/rpc 完全一致
+ *   - 文件传输   → 数据通道按块读写
+ *
+ * 信令服务器只转发 SDP/ICE，看不到画面、命令和文件。
+ */
+const P2P = (() => {
+  const S = {
+    hostname: "",
+    pin: "",
+    ws: null,
+    pc: null,
+    dc: null,
+    stream: null,
+    authorized: false,
+    connecting: false,
+    serverUrl: "",
+    lastError: "",
+    seq: 0,
+    pending: new Map(),
+    tracks: { video: [], audio: [] },   // video[0]=屏幕，之后加进来的就是摄像头
+    videoWaiters: [],
+    stateCbs: [],
+    hostId: "",        // 主机的信令 id（对讲时要把 offer 发给它）
+    mode: "screen",    // screen=远程控制；camera=班级监控
+  };
+
+  const selfId = "web-" + Math.random().toString(36).slice(2, 10);
+  const LS_ROOM = "cc_p2p_room";
+  const LS_PIN = "cc_p2p_pin";
+
+  function signalWs() {
+    let base = (window.CC_SIGNAL || "").trim().replace(/\/+$/, "");
+    if (!base) base = "wss://signal.xhzx.qzz.io";
+    if (!/\/ws$/.test(base)) base += "/ws";
+    return base;
+  }
+
+  function iceUrl() {
+    let base = (window.CC_SIGNAL || "").trim().replace(/\/+$/, "");
+    if (!base) base = "wss://signal.xhzx.qzz.io";
+    return base.replace(/\/ws$/, "") + "/ice";
+  }
+
+  /** 清掉上一次连接的残留：WS / PeerConnection / DataChannel / 轨道 / 未完成的请求 */
+  function reset() {
+    try { if (S.pc) { S.pc.ontrack = null; S.pc.ondatachannel = null; S.pc.onicecandidate = null; S.pc.close(); } } catch (e) { /* ignore */ }
+    try { if (S.dc) S.dc.close(); } catch (e) { /* ignore */ }
+    try { if (S.ws) { S.ws.onmessage = null; S.ws.onclose = null; S.ws.close(); } } catch (e) { /* ignore */ }
+    try {
+      S.tracks.video.forEach((t) => { try { t.stop(); } catch (e) { /* ignore */ } });
+      S.tracks.audio.forEach((t) => { try { t.stop(); } catch (e) { /* ignore */ } });
+    } catch (e) { /* ignore */ }
+    S.pc = null;
+    S.dc = null;
+    S.ws = null;
+    S.stream = null;
+    S.tracks = { video: [], audio: [] };
+    S.authorized = false;
+    S.pending.clear();
+    S.hostId = "";
+  }
+
+  function emit() {
+    S.stateCbs.forEach((cb) => { try { cb(status()); } catch (e) { /* ignore */ } });
+  }
+
+  function status() {
+    return {
+      hostname: S.hostname,
+      mode: S.mode,
+      connected: !!(S.dc && S.dc.readyState === "open"),
+      authorized: S.authorized,
+      connecting: S.connecting,
+      error: S.lastError,
+      hasVideo: !!S.stream,
+    };
+  }
+
+  async function fetchIce() {
+    try {
+      const r = await fetch(iceUrl(), { cache: "no-store" });
+      const d = await r.json();
+      return d.iceServers || [];
+    } catch (e) {
+      return [{ urls: ["stun:stun.l.google.com:19302"] }];
+    }
+  }
+
+  function waitVideo(timeout) {
+    if (S.stream) return Promise.resolve(S.stream);
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error("没有收到画面")), timeout || 15000);
+      S.videoWaiters.push((s) => { clearTimeout(timer); resolve(s); });
+    });
+  }
+
+  function send(obj) {
+    if (!S.ws || S.ws.readyState !== 1) throw new Error("信令未连接");
+    S.ws.send(JSON.stringify(obj));
+  }
+
+  async function connect(hostname, pin, mode) {
+    S.mode = mode === "camera" ? "camera" : "screen";
+    if (S.connecting) return status();
+    reset();                       // 上一次失败的连接必须先清干净
+    S.hostname = String(hostname || "").trim().toLowerCase().slice(0, 24);
+    S.pin = String(pin || "").replace(/\D/g, "");
+    if (!/^[a-z0-9][a-z0-9-]{2,22}[a-z0-9]$/.test(S.hostname)) {
+      throw new Error("主机名格式不对：4~24 位小写字母/数字/连字符，例如 cc-1a2b3c");
+    }
+    if (!S.pin) throw new Error("请填写 PIN 码");
+    localStorage.setItem(LS_ROOM, S.hostname);
+    localStorage.setItem(LS_PIN, S.pin);
+
+    S.connecting = true;
+    S.lastError = "";
+    S.authorized = false;
+    emit();
+
+    try {
+      await new Promise((resolve, reject) => {
+        // id 后缀告诉主机这次要什么：_c=摄像头+麦克风，_s=屏幕
+        const sid = selfId + (S.mode === "camera" ? "_c" : "_s");
+        const url = signalWs() + "?role=viewer&id=" + sid + "&room=" + encodeURIComponent(S.hostname)
+          + "&name=" + encodeURIComponent("手机");
+        let ws;
+        try { ws = new WebSocket(url); } catch (e) { reject(e); return; }
+        S.ws = ws;
+        // 信令在 Cloudflare 边缘上，冷启动时握手可能要十几秒，给足时间
+        const timer = setTimeout(() => reject(new Error("连接信令超时（检查网络）")), 30000);
+        let hostTimer = null;
+
+        ws.onopen = () => { /* 等 welcome */ };
+        ws.onerror = () => { S.lastError = "信令连接失败"; };
+        ws.onclose = () => {
+          S.lastError = S.lastError || "信令已断开";
+          S.connecting = false;
+          emit();
+        };
+        ws.onmessage = async (ev) => {
+          let msg;
+          try { msg = JSON.parse(ev.data); } catch (e) { return; }
+          clearTimeout(timer);
+          if (msg.type === "welcome") {
+            if (!msg.host) {
+              // 教室电脑可能还没开 P2P：保持连接，等它上线（host-join）再继续
+              S.lastError = "正在等待教室电脑上线…";
+              emit();
+              hostTimer = setTimeout(
+                () => reject(new Error("教室电脑没有响应（主机名可能不对，或它没开 P2P）")),
+                45000
+              );
+              return;
+            }
+            if (hostTimer) clearTimeout(hostTimer);
+            resolve();
+          } else if (msg.type === "host-join") {
+            // 主机后上线：这里也要放行，否则第一次连会一直卡在「等待」
+            if (hostTimer) clearTimeout(hostTimer);
+            S.lastError = "";
+            resolve();
+          } else if (msg.type === "error") {
+            S.lastError = msg.message || "信令拒绝";
+            clearTimeout(timer);
+            reject(new Error(S.lastError));
+          } else if (msg.type === "offer") {
+            await onOffer(msg);
+          } else if (msg.type === "ice") {
+            await onIce(msg);
+          } else if (msg.type === "host-leave") {
+            S.lastError = "教室电脑已离线";
+            emit();
+          } else if (msg.type === "pong") {
+            /* 心跳 */
+          }
+        };
+      });
+
+      // 等数据通道打开并完成 PIN
+      await waitChannel(20000);
+      await rpc("auth.login", { pin: S.pin })
+        .then(() => { S.authorized = true; })
+        .catch((e) => { S.lastError = e.message || "PIN 不正确"; throw e; });
+      S.connecting = false;
+      emit();
+      return status();
+    } catch (e) {
+      S.connecting = false;
+      S.lastError = e.message || String(e);
+      reset();
+      emit();
+      throw e;
+    }
+  }
+
+  function waitChannel(timeout) {
+    if (S.dc && S.dc.readyState === "open") return Promise.resolve();
+    return new Promise((resolve, reject) => {
+      const started = Date.now();
+      const tick = setInterval(() => {
+        if (S.dc && S.dc.readyState === "open") { clearInterval(tick); resolve(); }
+        else if (Date.now() - started > (timeout || 20000)) {
+          clearInterval(tick);
+          reject(new Error(S.lastError || "P2P 通道没有建立（网络打洞失败，换手机热点再试）"));
+        }
+      }, 200);
+    });
+  }
+
+  async function onOffer(msg) {
+    S.hostId = msg.from || S.hostId;
+    if (!S.pc) {
+      const iceServers = await fetchIce();
+      S.pc = new RTCPeerConnection({ iceServers: iceServers });
+      S.pc.ontrack = (e) => {
+        const kind = e.track.kind === "audio" ? "audio" : "video";
+        if (!S.tracks[kind].includes(e.track)) S.tracks[kind].push(e.track);
+        S.stream = new MediaStream([...S.tracks.video, ...S.tracks.audio]);
+        S.videoWaiters.splice(0).forEach((cb) => cb(S.stream));
+        emit();
+      };
+      S.pc.ondatachannel = (e) => {
+        S.dc = e.channel;
+        S.dc.onopen = () => emit();
+        S.dc.onclose = () => { S.authorized = false; emit(); };
+        S.dc.onmessage = onChannel;
+      };
+      S.pc.onicecandidate = (e) => {
+        if (e.candidate) {
+          send({
+            type: "ice",
+            to: msg.from,
+            candidate: {
+              candidate: e.candidate.candidate,
+              sdpMid: e.candidate.sdpMid,
+              sdpMLineIndex: e.candidate.sdpMLineIndex,
+            },
+          });
+        }
+      };
+      S.pc.onconnectionstatechange = () => {
+        const st = S.pc.connectionState;
+        if (st === "failed" || st === "closed") {
+          S.lastError = "P2P 连接断开";
+          emit();
+        }
+      };
+    }
+    await S.pc.setRemoteDescription({ type: "offer", sdp: msg.sdp.sdp });
+    const answer = await S.pc.createAnswer();
+    await S.pc.setLocalDescription(answer);
+    send({ type: "answer", to: msg.from, sdp: { type: answer.type, sdp: answer.sdp } });
+    S.hostId = msg.from || S.hostId;
+  }
+
+  async function onIce(msg) {
+    if (!S.pc || !msg.candidate) return;
+    try { await S.pc.addIceCandidate(msg.candidate); } catch (e) { /* 个别候选失败可忽略 */ }
+  }
+
+  function onChannel(ev) {
+    let msg;
+    try { msg = JSON.parse(ev.data); } catch (e) { return; }
+    if (msg.t === "rpc-res" && S.pending.has(msg.id)) {
+      const p = S.pending.get(msg.id);
+      S.pending.delete(msg.id);
+      if (msg.ok) p.resolve(msg.data);
+      else {
+        const err = new Error(msg.error || "操作失败");
+        err.code = msg.code || "error";
+        p.reject(err);
+      }
+    }
+  }
+
+  function rpc(cmd, payload) {
+    return new Promise((resolve, reject) => {
+      if (!S.dc || S.dc.readyState !== "open") { reject(new Error("P2P 未连接")); return; }
+      const id = ++S.seq;
+      S.pending.set(id, { resolve: resolve, reject: reject });
+      try {
+        S.dc.send(JSON.stringify({ t: "rpc", id: id, cmd: cmd, payload: payload || {} }));
+      } catch (e) {
+        S.pending.delete(id);
+        reject(e);
+        return;
+      }
+      setTimeout(() => {
+        if (S.pending.has(id)) {
+          S.pending.delete(id);
+          reject(new Error("命令超时：" + cmd));
+        }
+      }, 60000);
+    });
+  }
+
+  let talkTracks = [];
+
+  /** 对讲：把手机麦克风作为音频轨推给教室电脑，由电脑喇叭放出来。 */
+  async function startTalk() {
+    if (!S.pc) throw new Error("还没连上教室电脑");
+    if (talkTracks.length) return true;
+    const media = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+    media.getAudioTracks().forEach((t) => {
+      S.pc.addTrack(t, media);
+      talkTracks.push(t);
+    });
+    // 自己发起一次重协商（浏览器加轨后不会自动跑到我们这套信令上）
+    const offer = await S.pc.createOffer();
+    await S.pc.setLocalDescription(offer);
+    send({ type: "offer", to: S.hostId, sdp: { type: offer.type, sdp: offer.sdp } });
+    return true;
+  }
+
+  function stopTalk() {
+    talkTracks.forEach((t) => {
+      try { t.stop(); } catch (e) { /* ignore */ }
+      S.pc && S.pc.getSenders().forEach((snd) => {
+        if (snd.track === t) { try { S.pc.removeTrack(snd); } catch (e) { /* ignore */ } }
+      });
+    });
+    talkTracks = [];
+  }
+
+  function stream() { return S.stream; }
+
+  /** 屏幕画面（第一条视频轨） */
+  function screenStream() {
+    const v = S.tracks.video;
+    return v.length ? new MediaStream([v[0]]) : null;
+  }
+
+  /** 摄像头画面（后加进来的视频轨；没有就退回屏幕） */
+  function cameraStream() {
+    const v = S.tracks.video;
+    if (v.length > 1) return new MediaStream(v.slice(1));
+    return v.length ? new MediaStream([v[0]]) : null;
+  }
+
+  /** 教室麦克风的声音 */
+  function audioStream() {
+    return S.tracks.audio.length ? new MediaStream(S.tracks.audio) : null;
+  }
+  function isReady() { return !!(S.dc && S.dc.readyState === "open" && S.authorized); }
+  function savedRoom() { return localStorage.getItem(LS_ROOM) || ""; }
+  function savedPin() { return localStorage.getItem(LS_PIN) || ""; }
+  function forget() {
+    localStorage.removeItem(LS_ROOM);
+    localStorage.removeItem(LS_PIN);
+  }
+  function onState(cb) { S.stateCbs.push(cb); }
+
+  return {
+    connect, rpc, reset, stream, screenStream, cameraStream, audioStream, isReady, status, onState,
+    savedRoom, savedPin, forget, waitVideo, startTalk, stopTalk,
+  };
+})();
+
+// 挂到 window 上：cc.js 里用得到（直接写 P2P 也行，但这样更稳）
+window.P2P = P2P;

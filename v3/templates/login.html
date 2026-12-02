@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="/static/favicon.ico" sizes="any">
+<link rel="icon" type="image/svg+xml" href="/static/icon.svg">
+<link rel="apple-touch-icon" href="/static/icon.png">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>输入 PIN · 班级叫号器</title>
+<link rel="stylesheet" href="/static/style.css?v={{ asset_v }}">
+<style>
+  .pin-boxes { display: flex; gap: 10px; justify-content: center; margin: 6px 0 14px; }
+  .pin-boxes .box { width: 46px; height: 56px; border: 2px solid #d9e0ee; border-radius: 12px;
+    display: flex; align-items: center; justify-content: center; font-size: 26px; font-weight: 700;
+    color: #1d2437; background: #fff; }
+  .pin-boxes .box.filled { border-color: #2a5bd7; background: #eff6ff; }
+  .pin-boxes .box.cursor { border-color: #2a5bd7; box-shadow: 0 0 0 3px rgba(42,91,215,.14); }
+  #pin-input { position: absolute; opacity: 0; pointer-events: none; height: 1px; width: 1px; }
+  .pin-pad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 4px; }
+  .pin-pad button { padding: 14px 0; font-size: 20px; font-weight: 600; border: 1px solid #d9e0ee;
+    border-radius: 10px; background: #f8fafc; cursor: pointer; font-family: inherit; }
+  .pin-pad button:active { background: #e2e8f0; }
+  .pin-pad button.fn { background: #fef2f2; color: #b91c1c; }
+</style>
+</head>
+<body class="login-body">
+<div class="login-wrap">
+  <div class="login-card">
+    <div class="login-brand"><img src="/static/icon.png" alt="">班级叫号器</div>
+    <p class="login-sub">请输入教室电脑上显示的 6 位 PIN 码</p>
+
+    <div class="pin-boxes" id="pin-boxes">
+      <div class="box"></div><div class="box"></div><div class="box"></div>
+      <div class="box"></div><div class="box"></div><div class="box"></div>
+    </div>
+    <input id="pin-input" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" />
+
+    <button type="button" class="login-btn" id="btn-login">进入</button>
+
+    <div class="pin-pad" id="pin-pad">
+      <button type="button" data-k="1">1</button>
+      <button type="button" data-k="2">2</button>
+      <button type="button" data-k="3">3</button>
+      <button type="button" data-k="4">4</button>
+      <button type="button" data-k="5">5</button>
+      <button type="button" data-k="6">6</button>
+      <button type="button" data-k="7">7</button>
+      <button type="button" data-k="8">8</button>
+      <button type="button" data-k="9">9</button>
+      <button type="button" class="fn" data-k="clear">C</button>
+      <button type="button" data-k="0">0</button>
+      <button type="button" class="fn" data-k="back">⌫</button>
+    </div>
+
+    <div id="login-msg" class="login-msg"></div>
+    <p class="login-hint">
+      PIN 显示在教室电脑的「设置 → 内网服务」页，也可以在那个页面里改。<br>
+      忘记 PIN：在教室电脑本机打开同一页面点「重新生成」即可。
+    </p>
+  </div>
+</div>
+<script src="/static/login.js?v={{ asset_v }}"></script>
+</body>
+</html>

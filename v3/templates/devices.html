@@ -1,0 +1,65 @@
+﻿<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="/static/favicon.ico" sizes="any">
+<link rel="icon" type="image/svg+xml" href="/static/icon.svg">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>设备管理 · 班级叫号器</title>
+<link rel="stylesheet" href="/static/style.css?v={{ asset_v }}">
+<style>
+  .dev-table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  .dev-table th, .dev-table td { border-bottom: 1px solid #eef2f9; padding: 9px 10px; text-align: left; }
+  .dev-table th { color: #6b7590; font-weight: 600; background: #f8fafc; }
+  .dev-table td.mono { font-family: Consolas, monospace; color: #334155; }
+  .dev-tag { background: #e8f0ff; color: #2a5bd7; border-radius: 6px; padding: 1px 7px; font-size: 12px; }
+</style>
+</head>
+<body>
+{% include "_shell.html" %}
+<header class="topbar">
+  <button id="btn-apps" class="btn ghost icon-only" title="应用列表"><svg><use href="#ic-apps"/></svg></button>
+  <div class="brand"><img class="brand-icon" src="/static/icon.png" alt="">设备管理</div>
+  <nav class="topbar-actions"><a href="/" class="btn ghost">← 返回主页</a></nav>
+</header>
+
+<main class="page-wrap">
+  <section class="panel">
+    <h2>本机身份</h2>
+    <div class="kv"><span class="k">设备识别码</span><span class="v mono" id="self-code">—</span></div>
+    <div class="kv"><span class="k">主机名</span><span class="v" id="self-host">—</span></div>
+    <div class="kv"><span class="k">设备名</span><span class="v" id="self-name">—</span></div>
+    <p class="hint">主机名是手机在校外输入的名字（如 cc-1a2b3c），由本机识别码向信令服务器申领，不会重复。</p>
+  </section>
+
+  <section class="panel">
+    <h2>新建设备</h2>
+    <div class="form-grid">
+      <label>设备识别码 <input id="new-code" maxlength="24" placeholder="本机已自动填好" /></label>
+      <label>主机名 <input id="new-host" maxlength="24" placeholder="例如 cc-1a2b3c" /></label>
+      <label>设备名 <input id="new-name" maxlength="40" placeholder="例如 三年二班教室电脑" /></label>
+    </div>
+    <div class="pad-row" style="display:flex;gap:8px;margin-top:10px">
+      <button id="btn-add" class="btn primary">新建设备</button>
+      <button id="btn-reclaim" class="btn ghost">重新申领本机主机名</button>
+    </div>
+    <p class="hint" id="add-msg"></p>
+  </section>
+
+  <section class="panel">
+    <h2>设备列表 <span class="badge" id="dev-count">0</span></h2>
+    <table class="dev-table">
+      <thead><tr><th>设备名</th><th>主机名</th><th>识别码</th><th>操作</th></tr></thead>
+      <tbody id="dev-body"></tbody>
+    </table>
+    <div id="dev-empty" class="empty">还没有设备</div>
+  </section>
+</main>
+
+<div id="toast" class="toast hidden"></div>
+<script src="/static/config.js?v={{ asset_v }}"></script>
+<script src="/static/p2p.js?v={{ asset_v }}"></script>
+<script src="/static/cc.js?v={{ asset_v }}"></script>
+<script src="/static/devices.js?v={{ asset_v }}"></script>
+</body>
+</html>

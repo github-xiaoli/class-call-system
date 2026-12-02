@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<link rel="icon" type="image/svg+xml" href="/static/icon.svg">
+<link rel="icon" href="/static/favicon.ico" sizes="any">
+<link rel="apple-touch-icon" href="/static/icon.png">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>班级叫号器</title>
+<link rel="stylesheet" href="/static/style.css?v={{ asset_v }}">
+<style>
+/* ---------- 全屏叫号模式：一屏放完，不出现滚动条 ---------- */
+body.fs { overflow: hidden; height: 100dvh; }
+body.fs .topbar { display: none; }
+body.fs .layout {
+  height: 100dvh; max-width: none; margin: 0; padding: 8px 10px;
+  box-sizing: border-box; grid-template-columns: 1.4fr 1fr; grid-template-rows: 1fr 1fr; gap: 10px;
+}
+body.fs .call-panel { grid-column: 1; grid-row: 1 / span 2; display: flex; flex-direction: column; gap: 6px; min-height: 0; }
+body.fs .student-panel { grid-column: 2; grid-row: 1; min-height: 0; overflow: auto; }
+body.fs .records-panel { grid-column: 2; grid-row: 2; min-height: 0; overflow: auto; }
+body.fs .panel { padding: 10px 12px; }
+body.fs .call-meta { font-size: 13px; }
+body.fs .banner { font-size: 13px; padding: 6px 10px; }
+body.fs .selected-line { padding: 4px 0; }
+body.fs .sel-number { font-size: 30px; }
+body.fs .call-controls { flex: 1; min-height: 0; gap: 12px; }
+body.fs .numpad-wrap { display: flex; flex-direction: column; min-height: 0; }
+body.fs .num-display { font-size: 26px; min-height: 42px; padding: 6px 12px; margin-bottom: 6px; }
+body.fs .numpad { flex: 1; grid-auto-rows: 1fr; gap: 6px; }
+body.fs .numpad button { font-size: 24px; padding: 0; }
+body.fs .call-side { gap: 8px; justify-content: flex-start; }
+body.fs .call-side .btn.big { padding: 16px; font-size: 22px; }
+body.fs .call-side .hint { display: none; }
+body.fs .msg-row { margin-top: 8px; gap: 8px; }
+body.fs .msg-row input { padding: 10px 12px; }
+@media (max-height: 620px) {
+  body.fs .numpad button { font-size: 19px; }
+  body.fs .num-display { font-size: 22px; min-height: 36px; }
+  body.fs .sel-number { font-size: 24px; }
+  body.fs .call-side .btn.big { padding: 12px; font-size: 19px; }
+}
+@media (max-width: 900px) {
+  body.fs .layout { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
+  body.fs .call-panel { grid-column: 1; grid-row: 1; }
+  body.fs .student-panel, body.fs .records-panel { display: none; }
+}
+/* ---------- 顶栏 ---------- */
+.brand { position: absolute; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 9px; }
+.brand .brand-icon { width: 26px; height: 26px; border-radius: 7px; object-fit: contain; flex: none; }
+.brand .appname { font-weight: 600; font-size: 15.5px; letter-spacing: .5px; color: #fff; }
+.btn.primary.big svg.ic-btn { width: 22px; height: 22px; vertical-align: -5px; margin-right: 8px; }
+.pin-chip { display: flex; align-items: center; gap: 8px; background: rgba(255,255,255,.14); border: 0;
+  color: #fff; border-radius: 10px; padding: 6px 12px 6px 8px; cursor: pointer; font: inherit; text-decoration: none; }
+.pin-chip:hover { background: rgba(255,255,255,.24); }
+.pin-chip .avatar { width: 26px; height: 26px; border-radius: 50%; background: rgba(255,255,255,.22);
+  display: flex; align-items: center; justify-content: center; flex: none; }
+.pin-chip .avatar svg { width: 17px; height: 17px; fill: none; stroke: #fff; stroke-width: 1.8;
+  stroke-linecap: round; stroke-linejoin: round; }
+.pin-chip .chip-name { font-size: 13px; max-width: 130px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.btn.icon-only { padding: 6px 8px; line-height: 0; }
+.btn.icon-only svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8;
+  stroke-linecap: round; stroke-linejoin: round; }
+.search-wrap { position: relative; }
+.search-wrap svg.ic-inline { position: absolute; left: 10px; top: 50%; transform: translateY(-50%);
+  width: 15px; height: 15px; stroke: #9aa4b8; fill: none; stroke-width: 1.8; stroke-linecap: round; }
+.search-wrap input { padding-left: 32px; }
+</style>
+</head>
+<body>
+{% include "_icons.html" %}
+{% include "_shell.html" %}
+
+<header class="topbar">
+  <button id="btn-apps" class="btn ghost icon-only" title="应用列表" aria-label="应用列表">
+    <svg><use href="#ic-apps"/></svg>
+  </button>
+  <div class="brand">
+    <img class="brand-icon" src="/static/icon.svg" alt="">
+    <span class="appname">班级叫号器</span>
+  </div>
+  <nav class="topbar-actions">
+    <button id="btn-fullscreen" class="btn ghost" title="全屏显示">全屏</button>
+    <a id="btn-settings" class="btn ghost" href="/settings/personal">设置</a>
+    <a id="btn-pin" class="pin-chip" href="/settings/network" title="内网服务与 PIN">
+      <span class="avatar"><svg><use href="#ic-key"/></svg></span>
+      <span class="chip-name" id="chip-name">PIN</span>
+    </a>
+  </nav>
+</header>
+
+<main class="layout">
+  <section class="panel call-panel">
+    <div class="call-meta">
+      <span>已叫号 <b id="call-count">0</b> 次 · 今日 <b id="today-count">0</b> 次</span>
+      <span id="status-dot" class="dot ok"></span>
+    </div>
+    <div id="call-banner" class="banner">请选择学生，或在小键盘输入学号</div>
+
+    <div class="selected-line">
+      <span class="sel-label">当前叫号</span>
+      <span class="sel-number" id="sel-number">—</span>
+      <span class="sel-name" id="sel-name">—</span>
+    </div>
+
+    <div class="call-controls">
+      <div class="numpad-wrap">
+        <div class="num-display" id="num-display"></div>
+        <div class="numpad" id="numpad">
+          <button data-k="1">1</button>
+          <button data-k="2">2</button>
+          <button data-k="3">3</button>
+          <button data-k="4">4</button>
+          <button data-k="5">5</button>
+          <button data-k="6">6</button>
+          <button data-k="7">7</button>
+          <button data-k="8">8</button>
+          <button data-k="9">9</button>
+          <button data-k="clear" class="fn">C</button>
+          <button data-k="0">0</button>
+          <button data-k="back" class="fn">⌫</button>
+        </div>
+      </div>
+
+      <div class="call-side">
+        <label class="note-label">
+          备注
+          <input id="note" maxlength="60" placeholder="可填写事项，如：带上作业" />
+        </label>
+        <button id="btn-call" class="btn primary big"><svg class="ic-btn"><use href="#ic-call"/></svg>叫号</button>
+        <p class="hint">按叫号后，本机自动播放提示音与叫号语音</p>
+      </div>
+    </div>
+
+    <div class="msg-row">
+      <input id="msg-text" maxlength="500" placeholder="发送文本消息，电脑端将用语音读出" />
+      <button id="btn-send-msg" class="btn primary"><svg class="ic-btn"><use href="#ic-send"/></svg>发送消息</button>
+    </div>
+  </section>
+
+  <section class="panel student-panel">
+    <div class="panel-head">
+      <h2>学生名单 <span id="roster-count" class="badge">0</span></h2>
+      <div class="search-wrap">
+        <svg class="ic-inline"><use href="#ic-search"/></svg>
+        <input id="search" placeholder="搜索学号或姓名" />
+      </div>
+    </div>
+    <ul id="student-list" class="student-list"></ul>
+    <div id="list-empty" class="empty">暂无学生，请到「名条管理」导入 CSV 或手动添加</div>
+  </section>
+
+  <section class="panel records-panel wide">
+    <div class="panel-head">
+      <h2>叫号记录 <span id="call-total" class="badge">0</span></h2>
+      <button id="btn-refresh-calls" class="btn ghost small"><svg class="ic-btn"><use href="#ic-refresh"/></svg>刷新</button>
+      <button id="btn-clear-calls" class="btn danger small"><svg class="ic-btn"><use href="#ic-trash"/></svg>清空记录</button>
+    </div>
+    <ul id="call-list" class="call-list"></ul>
+    <div id="call-list-empty" class="empty">暂无叫号记录</div>
+  </section>
+</main>
+
+<div id="toast" class="toast hidden"></div>
+<script src="/static/config.js?v={{ asset_v }}"></script>
+<script src="/static/p2p.js?v={{ asset_v }}"></script>
+<script src="/static/cc.js?v={{ asset_v }}"></script>
+<script src="/static/app.js?v={{ asset_v }}"></script>
+</body>
+</html>

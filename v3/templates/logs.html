@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="/static/favicon.ico" sizes="any">
+<link rel="icon" type="image/svg+xml" href="/static/icon.svg">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>运行日志 · 班级叫号器</title>
+<link rel="stylesheet" href="/static/style.css?v={{ asset_v }}">
+<style>
+  .log-list { list-style: none; margin: 0; padding: 0; max-height: 66vh; overflow: auto; }
+  .log-list li { display: flex; gap: 12px; padding: 7px 10px; border-bottom: 1px solid #f0f3f9; font-size: 13px; }
+  .log-list .t { color: #94a3b8; min-width: 140px; font-variant-numeric: tabular-nums; }
+  .log-list .k { color: #2a5bd7; min-width: 110px; font-weight: 600; }
+  .log-list .d { color: #334155; word-break: break-all; }
+</style>
+</head>
+<body>
+{% include "_shell.html" %}
+<header class="topbar">
+  <button id="btn-apps" class="btn ghost icon-only" title="应用列表"><svg><use href="#ic-apps"/></svg></button>
+  <div class="brand"><img class="brand-icon" src="/static/icon.png" alt="">运行日志</div>
+  <nav class="topbar-actions">
+    <button id="btn-refresh" class="btn ghost">刷新</button>
+    <button id="btn-clear" class="btn danger small">清空</button>
+    <a href="/" class="btn ghost">← 返回主页</a>
+  </nav>
+</header>
+<main class="page-wrap">
+  <section class="panel">
+    <p class="hint">只记录本机发生的关键动作（叫号、导入、登录、远控注入等），不上传任何服务器。</p>
+    <ul class="log-list" id="log-list"></ul>
+    <div id="log-empty" class="empty">暂无记录</div>
+  </section>
+</main>
+<div id="toast" class="toast hidden"></div>
+<script src="/static/config.js?v={{ asset_v }}"></script>
+<script src="/static/p2p.js?v={{ asset_v }}"></script>
+<script src="/static/cc.js?v={{ asset_v }}"></script>
+<script src="/static/logs.js?v={{ asset_v }}"></script>
+</body>
+</html>
