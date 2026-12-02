@@ -19,7 +19,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from core.updater import APP_VERSION, REPO  # noqa: E402
+from core.updater import APP_VERSION, BRANCH_ENC, REPO, REPO_BRANCH  # noqa: E402
 from tools.pack_release import OUT_DIR, build_zip, manifest_entry  # noqa: E402
 
 API = "https://api.github.com"
@@ -105,7 +105,7 @@ def upload_asset(release: dict, zip_path: Path) -> str:
 
 def update_channels(channel: str, entry: dict) -> None:
     path = "channels.json"
-    st, cur = _req("GET", "%s/repos/%s/contents/%s" % (API, REPO, path))
+    st, cur = _req("GET", "%s/repos/%s/contents/%s?ref=%s" % (API, REPO, path, BRANCH_ENC))
     data, sha = {}, None
     if st == 200:
         sha = cur.get("sha")
@@ -118,7 +118,7 @@ def update_channels(channel: str, entry: dict) -> None:
     data[channel] = entry
     content = base64.b64encode(json.dumps(data, ensure_ascii=False, indent=2).encode("utf-8"))
     payload = {"message": "release: %s %s" % (channel, entry.get("version")),
-               "content": content.decode("ascii"), "branch": "main"}
+               "content": content.decode("ascii"), "branch": REPO_BRANCH}
     if sha:
         payload["sha"] = sha
     st, res = _req("PUT", "%s/repos/%s/contents/%s" % (API, REPO, path), payload)

@@ -86,31 +86,6 @@
     return video.videoWidth > 0;
   }
 
-  async function startRemote() {
-    const p2p = window.P2P;
-    if (!p2p) { toast("P2P 模块没加载"); return; }
-    // 需要「摄像头模式」的连接；如果没有就重连一次（连接时声明媒体，最稳）
-    if (!p2p.isReady() || p2p.status().mode !== "camera") {
-      $("cam-status").textContent = "正在建立 P2P 连接…";
-      p2p.reset();
-      await p2p.connect(p2p.savedRoom(), p2p.savedPin(), "camera");
-    }
-    attachRemote();
-    clearInterval(attachTimer);
-    let tries = 0;
-    attachTimer = setInterval(() => {
-      const ok = attachRemote();
-      if (ok) {
-        $("cam-status").textContent = "通过 P2P 直连观看（画面与声音都不经过服务器）";
-        clearInterval(attachTimer);
-      }
-      if (++tries > 60) {
-        clearInterval(attachTimer);
-        $("cam-status").textContent = "没收到画面：摄像头可能被占用，或网络打洞失败";
-      }
-    }, 250);
-  }
-
   async function start() {
     if (running) return;
     running = true;
@@ -118,15 +93,12 @@
     $("btn-stop").classList.remove("hidden");
     await saveOptions();
     if (state.remote) {
+      // 远端：画面用「快照轮询」（稳定），声音/对讲用 P2P 音频轨
       try {
-        await startRemote();
-      } catch (e) {
-        toast("连接失败：" + e.message);
-        running = false;
-        $("btn-start").classList.remove("hidden");
-        $("btn-stop").classList.add("hidden");
-      }
-    } else {
+        if (window.P2P && !P2P.isReady()) {
+          await P2P.connect(P2P.savedRoom(), P2P.savedPin(), "camera");
+        }
+      } catch (e) { toast("连不上教室电脑，只能看本机画面：" + e.message); }
       startHttp();
     }
   }

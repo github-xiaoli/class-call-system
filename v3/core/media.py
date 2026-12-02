@@ -55,58 +55,57 @@ def list_cameras(max_index: int = 6, refresh: bool = False) -> list[dict]:
 
 
 class CameraSource:
-    """单个摄像头；多路并发时共用一个句柄（按索引复用）。"""
+    """一个摄像头句柄。
 
-    _lock = threading.RLock()
-    _pool: dict = {}
+    刻意不做「按索引共享句柄」的池子：之前共享时，前一个观看者断开会把句柄 release 掉，
+    正在用它的新连接就再也读不到帧（表现是画面卡在第 5 帧）。宁可多开一个句柄，
+    打不开时明确报错，也不要悄悄坏掉。
+    """
 
     def __init__(self, index: int = 0, quality: str = "standard"):
         self.index = int(index)
         self.quality = quality if quality in QUALITY else "standard"
         self._cap = None
-        self._users = 0
+        self._lock = threading.Lock()
 
-    # ------------------------------------------------------------ 句柄管理
     def open(self):
-        with CameraSource._lock:
-            rec = CameraSource._pool.get(self.index)
-            if rec is None:
-                import cv2
+        import cv2
 
-                cap = cv2.VideoCapture(self.index, cv2.CAP_DSHOW)
-                if not cap or not cap.isOpened():
-                    raise RuntimeError("打不开摄像头 %d（可能被别的程序占用）" % self.index)
-                rec = {"cap": cap, "users": 0, "lock": threading.Lock()}
-                CameraSource._pool[self.index] = rec
-            rec["users"] += 1
-            self._rec = rec
-            self._cap = rec["cap"]
+        cap = cv2.VideoCapture(self.index, cv2.CAP_DSHOW)
+        if not cap or not cap.isOpened():
+            cap2 = cv2.VideoCapture(self.index)
+            if not cap2 or not cap2.isOpened():
+                raise RuntimeError("打不开摄像头 %d（可能被别的程序占用）" % self.index)
+            cap = cap2
+        # 先读两帧热身，避免第一帧是黑的/花的
+        for _ in range(2):
+            try:
+                cap.read()
+            except Exception:  # noqa: BLE001
+                pass
+        self._cap = cap
 
     def close(self):
-        with CameraSource._lock:
-            rec = getattr(self, "_rec", None)
-            if not rec:
-                return
-            rec["users"] -= 1
-            if rec["users"] <= 0:
+        with self._lock:
+            if self._cap is not None:
                 try:
-                    rec["cap"].release()
+                    self._cap.release()
                 except Exception:  # noqa: BLE001
                     pass
-                CameraSource._pool.pop(self.index, None)
-            self._rec = None
-            self._cap = None
+                self._cap = None
 
-    # ---------------------------------------------------------------- 取帧
     def frame(self):
-        rec = getattr(self, "_rec", None)
-        if not rec:
+        if self._cap is None:
             raise RuntimeError("摄像头未打开")
         import cv2
         import numpy as np
 
-        with rec["lock"]:
-            ok, bgr = rec["cap"].read()
+        with self._lock:
+            ok, bgr = False, None
+            for _ in range(3):           # 偶尔掉帧，重试几次
+                ok, bgr = self._cap.read()
+                if ok and bgr is not None:
+                    break
         if not ok or bgr is None:
             raise RuntimeError("摄像头没有画面")
         max_w, _fps = QUALITY[self.quality]
@@ -296,3 +295,93 @@ class SpeakerSink:
                 except Exception:  # noqa: BLE001
                     pass
                 self._stream = None
+
+
+class CameraLive:
+    """常驻抓帧：后台线程按 fps 抓一帧、编成 JPEG，页面按需取最新一张。
+
+    为什么不用 WebRTC 视频轨：摄像头轨在某些网卡/驱动组合下会卡在第 5~6 帧，
+    JPEG 快照链路更稳，10fps 的带宽（~70KB/s）在校外也完全够用。
+    """
+
+    def __init__(self):
+        self._lock = threading.RLock()
+        self._src = None
+        self._thread = None
+        self._stop = threading.Event()
+        self._jpeg = b""
+        self._size = (0, 0)
+        self._ts = 0.0
+        self._idle = 0.0
+        self.index = 0
+        self.quality = "standard"
+        self.fps = 15
+
+    # ------------------------------------------------------------- 生命周期
+    def ensure(self, index: int, quality: str, fps: int):
+        with self._lock:
+            self._idle = time.time()
+            if (self._thread and self._thread.is_alive()
+                    and (index, quality, fps) == (self.index, self.quality, self.fps)):
+                return
+            self._shutdown_locked()
+            self.index, self.quality, self.fps = int(index), quality, max(1, min(30, int(fps)))
+            self._src = CameraSource(self.index, self.quality)
+            self._src.open()
+            self._stop.clear()
+            self._thread = threading.Thread(target=self._loop, name="camera-live", daemon=True)
+            self._thread.start()
+
+    def _shutdown_locked(self):
+        self._stop.set()
+        if self._thread and self._thread.is_alive():
+            self._thread.join(2)
+        self._thread = None
+        if self._src:
+            try:
+                self._src.close()
+            except Exception:  # noqa: BLE001
+                pass
+        self._src = None
+        self._jpeg = b""
+
+    def stop(self):
+        with self._lock:
+            self._shutdown_locked()
+
+    # ----------------------------------------------------------------- 采集
+    def _loop(self):
+        import io as _io
+
+        from PIL import Image
+
+        interval = 1.0 / self.fps
+        while not self._stop.is_set():
+            t0 = time.time()
+            try:
+                arr, w, h = self._src.frame()
+                img = Image.frombytes("RGBA", (w, h), arr.data, "raw", "BGRA").convert("RGB")
+                buf = _io.BytesIO()
+                img.save(buf, format="JPEG", quality=72 if self.quality != "hd" else 80)
+                with self._lock:
+                    self._jpeg = buf.getvalue()
+                    self._size = (w, h)
+                    self._ts = time.time()
+            except Exception:  # noqa: BLE001
+                time.sleep(0.5)
+            # 30 秒没人取就自己停掉，摄像头灯熄灭
+            with self._lock:
+                idle_for = time.time() - self._idle
+            if idle_for > 30:
+                break
+            dt = interval - (time.time() - t0)
+            if dt > 0:
+                time.sleep(dt)
+
+    def latest(self):
+        with self._lock:
+            self._idle = time.time()
+            return self._jpeg, self._size[0], self._size[1], self._ts
+
+
+CAMERA_LIVE = CameraLive()

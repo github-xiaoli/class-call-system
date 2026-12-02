@@ -46,7 +46,8 @@ const P2P = (() => {
   }
 
   /** 清掉上一次连接的残留：WS / PeerConnection / DataChannel / 轨道 / 未完成的请求 */
-  function reset() {
+  function reset(force) {
+    if (S.connecting && !force) return;   // 正在连接时不要拆台
     try { if (S.pc) { S.pc.ontrack = null; S.pc.ondatachannel = null; S.pc.onicecandidate = null; S.pc.close(); } } catch (e) { /* ignore */ }
     try { if (S.dc) S.dc.close(); } catch (e) { /* ignore */ }
     try { if (S.ws) { S.ws.onmessage = null; S.ws.onclose = null; S.ws.close(); } } catch (e) { /* ignore */ }
@@ -105,8 +106,15 @@ const P2P = (() => {
 
   async function connect(hostname, pin, mode) {
     S.mode = mode === "camera" ? "camera" : "screen";
-    if (S.connecting) return status();
-    reset();                       // 上一次失败的连接必须先清干净
+    if (S.connecting) {
+      // 已经有一次连接在进行：等它出结果，最多等 25 秒
+      for (let i = 0; i < 100 && S.connecting; i++) {
+        await new Promise((r) => setTimeout(r, 250));
+      }
+      if (S.connecting) throw new Error("上一次连接还没结束，请稍等再试");
+      if (S.dc && S.dc.readyState === "open") return status();
+    }
+    reset(true);                   // 上一次失败的连接必须先清干净
     S.hostname = String(hostname || "").trim().toLowerCase().slice(0, 24);
     S.pin = String(pin || "").replace(/\D/g, "");
     if (!/^[a-z0-9][a-z0-9-]{2,22}[a-z0-9]$/.test(S.hostname)) {
@@ -355,6 +363,7 @@ const P2P = (() => {
   function onState(cb) { S.stateCbs.push(cb); }
 
   return {
+    _pc: () => S.pc,
     connect, rpc, reset, stream, screenStream, cameraStream, audioStream, isReady, status, onState,
     savedRoom, savedPin, forget, waitVideo, startTalk, stopTalk,
   };

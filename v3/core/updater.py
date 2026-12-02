@@ -29,13 +29,16 @@ CHANNEL_RANK = {"stable": 1, "beta": 2, "dev": 3}
 CHANNELS = ("stable", "beta", "dev")
 # 通道清单放在仓库里（静态文件，避免 GitHub API 限流：未认证只有 60 次/小时）
 REPO = "github-xiaoli/class-call-system"
+# v3 的代码与清单都在「测试」分支（main 保持原样）；分支名是中文，放在 URL 里要转义
+REPO_BRANCH = "测试"
+BRANCH_ENC = "%E6%B5%8B%E8%AF%95"
 MIRRORS = [
-    "https://raw.githubusercontent.com/%s/main/channels.json",
-    "https://cdn.jsdelivr.net/gh/%s@main/channels.json",
-    "https://gh-proxy.com/https://raw.githubusercontent.com/%s/main/channels.json",
-    "https://ghfast.top/https://raw.githubusercontent.com/%s/main/channels.json",
+    "https://raw.githubusercontent.com/" + REPO + "/" + BRANCH_ENC + "/channels.json",
+    "https://cdn.jsdelivr.net/gh/" + REPO + "@" + BRANCH_ENC + "/channels.json",
+    "https://gh-proxy.com/https://raw.githubusercontent.com/" + REPO + "/" + BRANCH_ENC + "/channels.json",
+    "https://ghfast.top/https://raw.githubusercontent.com/" + REPO + "/" + BRANCH_ENC + "/channels.json",
 ]
-DEFAULT_MANIFEST = MIRRORS[0] % REPO
+DEFAULT_MANIFEST = MIRRORS[0]
 UPDATE_DIR = DATA_DIR / "updates"
 UA = "ClassCaller-Updater/%s (Windows)" % APP_VERSION
 
@@ -106,7 +109,7 @@ class Updater:
         custom = str(CONFIG.get("update_url") or "").strip()
         if custom:
             return [custom]
-        return [u % REPO for u in MIRRORS]
+        return list(MIRRORS)
 
     def fetch_manifest(self) -> dict:
         """取清单；支持两种格式：{"channels": {...}} 或 {"stable": {...}, ...}。"""

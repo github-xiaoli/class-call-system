@@ -468,26 +468,52 @@ def cmd_camera_set(ctx, payload) -> dict:
     return {"config": CONFIG.update(patch)}
 
 
+def cmd_camera_selftest(ctx, payload=None) -> dict:
+    """排障用：在服务进程里真拉几帧摄像头画面，看能不能出帧。"""
+    import asyncio
+    import time
+
+    from .media import CameraTrack
+
+    async def _run():
+        tr = CameraTrack.make(int(CONFIG.get("camera_index") or 0),
+                              str(CONFIG.get("camera_quality") or "standard"),
+                              int(CONFIG.get("camera_fps") or 15))
+        out = []
+        for i in range(5):
+            t0 = time.time()
+            try:
+                frame = await asyncio.wait_for(tr.recv(), timeout=10)
+                out.append({"i": i, "w": frame.width, "h": frame.height,
+                            "ms": int((time.time() - t0) * 1000)})
+            except Exception as e:  # noqa: BLE001
+                out.append({"i": i, "error": "%s: %s" % (type(e).__name__, e)})
+                break
+        tr.stop()
+        return out
+
+    try:
+        return {"frames": asyncio.run(_run())}
+    except Exception as e:  # noqa: BLE001
+        raise ApiError("自检失败：%s" % e, status=500) from e
+
+
 def cmd_camera_snapshot(ctx, payload=None) -> dict:
     """本机页面的「班级监控」用：直接返回一帧 JPEG（base64），省掉 WebRTC 开销。"""
     import base64
 
-    from PIL import Image
-    from io import BytesIO
-
-    from .media import CameraSource
+    from .media import CAMERA_LIVE
 
     cfg = CONFIG.as_dict()
-    src = CameraSource(int(cfg.get("camera_index") or 0), cfg.get("camera_quality") or "standard")
-    src.open()
-    try:
-        arr, w, h = src.frame()
-        img = Image.frombytes("RGBA", (w, h), arr.data, "raw", "BGRA").convert("RGB")
-        buf = BytesIO()
-        img.save(buf, format="JPEG", quality=72)
-        return {"w": w, "h": h, "data": base64.b64encode(buf.getvalue()).decode("ascii")}
-    finally:
-        src.close()
+    CAMERA_LIVE.ensure(int(cfg.get("camera_index") or 0),
+                       str(cfg.get("camera_quality") or "standard"),
+                       int(cfg.get("camera_fps") or 15))
+    for _ in range(30):
+        jpeg, w, h, ts = CAMERA_LIVE.latest()
+        if jpeg:
+            return {"w": w, "h": h, "data": base64.b64encode(jpeg).decode("ascii")}
+        time.sleep(0.1)
+    raise ApiError("摄像头还没有画面（可能被别的程序占用）", status=503)
 
 
 # --------------------------------------------------- 大文件传输（走 P2P 时用）
@@ -738,6 +764,7 @@ COMMANDS = {
     "cameras.list": cmd_cameras_list,
     "camera.set": cmd_camera_set,
     "camera.snapshot": cmd_camera_snapshot,
+    "camera.selftest": cmd_camera_selftest,
     "fs.read": cmd_fs_read,
     "fs.write": cmd_fs_write,
     "auth.login": cmd_auth_login,

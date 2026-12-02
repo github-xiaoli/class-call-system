@@ -373,18 +373,11 @@ class RtcHost:
         # 观众 id 的后缀说明它要什么：_c = 摄像头+麦克风（班级监控），_s = 屏幕（远程控制）
         wants_camera = viewer_id.endswith("_c")
         if wants_camera:
-            from .media import CameraTrack, MicTrackSource
+            # 画面走「JPEG 快照 + 数据通道」（更稳），媒体轨道只推教室麦克风的声音
+            from .media import MicTrackSource
 
-            try:
-                cam = CameraTrack.make(int(CONFIG.get("camera_index") or 0),
-                                       str(CONFIG.get("camera_quality") or "standard"),
-                                       int(CONFIG.get("camera_fps") or 15))
-                pc.addTrack(cam)
-                peer.tracks["camera"] = cam
-                peer.want["camera"] = True
-                peer.want["screen"] = False
-            except Exception as e:  # noqa: BLE001
-                STORE.log("p2p.camera", "摄像头打不开：%s" % e)
+            peer.want["screen"] = False
+            peer.want["camera"] = True
             if CONFIG.get("mic_enabled", True):
                 try:
                     mic = MicTrackSource.make()
