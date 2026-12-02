@@ -3,9 +3,9 @@
     "version": "3.1.0",
     "channel": "stable",
     "url": "https://github.com/github-xiaoli/class-call-system/releases/download/v3.1.0/3.1.0.zip",
-    "size": 169750,
-    "sha256": "6aa1ef50eccc190d85b77f63de7c604dff9d64ce9abd00d8328495a0b8a07c7e",
-    "notes": "3.1.0：设备管理密码由 CF 校验、设备表存 CF、启动进度只显示当前动作、主界面恢复原样、设备标识可导出 TXT",
+    "size": 537690882,
+    "sha256": "5eb8c3434fc5363d1afbd02c9acfaf2d7a450411dfbf0c5cc11cb33bec043347",
+    "notes": "3.1.0：手机远控可用（快照链路）、火箭进度条、设置页修复、托盘菜单去重、启动进度只显示当前动作",
     "published": "2026-12-02"
   },
   "beta": {
