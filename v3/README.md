@@ -177,3 +177,47 @@ wrangler pages deploy dist --project-name classcaller
 ## 9. 许可证
 
 界面与交互沿用原项目，遵循 GPL-3.0-or-later。
+
+---
+
+## 10. 分支与发布（GitHub）
+
+- 仓库：`github-xiaoli/class-call-system`
+- **v3 的代码和升级清单都在「测试」分支**，`main` 保持原样（2.0.37 时代的内容，未改动）：
+  - 源码：`测试` 分支的 `v3/` 目录
+  - 升级清单：`测试` 分支根目录的 `channels.json`
+  - 原始地址（多镜像自动重试）：
+    `https://raw.githubusercontent.com/github-xiaoli/class-call-system/%E6%B5%8B%E8%AF%95/channels.json`
+- 打安装包 + 发版：
+
+```bat
+python tools\pack_release.py                 :: 生成 dist-release\3.1.0.zip（内含 3.1.0\app.py）
+set GITHUB_TOKEN=ghp_xxx
+python tools\publish_release.py --channel=stable --notes="说明"
+```
+
+- 升级包结构刻意做成「`3.1.0/app.py` + 程序文件」，这样**旧版 2.x 的升级器能直接安装**：
+  它解压后找顶层目录、校验里面有 `app.py`、再整个搬到 `ROOT_DIR/<版本号>/`；
+  v3 的 `app.py` 是一个兼容入口，会转交给 `run.py`。
+- 老版本升上来时，`data/` 会被保留，v3 首次启动自动迁移：
+  `roster.json → SQLite 名条`、`calls.json → 叫号记录`、旧提示音/字段名对齐（见 `core/migrate.py`）。
+
+## 11. 班级监控的实现取舍
+
+摄像头画面走「常驻抓帧 + JPEG 快照」而不是 WebRTC 视频轨，原因：
+- 实测某些摄像头/驱动组合下，aiortc 的摄像头轨会在第 5~6 帧后停住；
+- 快照链路 640×480 一帧约 7KB，10fps 也就 70KB/s，校外 4G 完全够用，而且断线重连更简单；
+- 声音（听教室麦克风）和对讲仍然走 WebRTC 音频轨，延迟低。
+
+链路：`P2P 数据通道 → camera.snapshot（服务端 CameraLive 常驻线程）→ base64 JPEG → canvas`。
+
+## 12. 安全策略速查
+
+| 事件 | 结果 |
+| --- | --- |
+| PIN 错 5 次 | 锁 5 分钟 |
+| 解锁后再错 5 次 | 关闭一切外部访问（局域网 + P2P），本机网页仍可用 |
+| 本机点「重新开启外部访问」 | 立即恢复，并**自动换一个新 PIN** |
+| 认证成功 | 错误次数清零 |
+| 主机连信令没带/带错设备识别码 | 信令服务器直接拒绝接入 |
+| 浏览器关掉页面 | 会话 Cookie 失效，下次要重新输 PIN |

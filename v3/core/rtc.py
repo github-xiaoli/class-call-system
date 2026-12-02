@@ -359,6 +359,11 @@ class RtcHost:
             pass
 
     async def _create_peer(self, viewer_id: str, name: str) -> None:
+        from .pin import PIN
+
+        if PIN.blocked():
+            STORE.log("p2p.reject", "外部访问已关闭，拒绝新设备：%s" % (name or viewer_id[:8]))
+            return
         from aiortc import (
             RTCConfiguration,
             RTCIceServer,

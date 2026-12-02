@@ -64,25 +64,25 @@ def create_app() -> Flask:
     PUBLIC = ("/login", "/api/auth/login", "/api/auth/session", "/api/health", "/favicon.ico")
 
     # ------------------------------------------------------------------ 门禁
+    ALLOW_WHEN_BLOCKED = ("/static/style.css", "/static/icon.png", "/static/icon.svg",
+                          "/favicon.ico")
+
     @app.before_request
     def _gate():
         path = request.path
-        if path.startswith("/static/") or path in PUBLIC:
-            # 静态资源也要挡住「外部访问已关闭」的情况（除了登录页自身用的 css）
-            if path.startswith("/static/") and PIN.blocked() and not _ctx()["local"]:
-                return ("外部访问已关闭", 403)
-            return None
         ctx = _ctx()
-        if ctx["local"]:
-            return None
-        # 错误次数过多：外网/局域网一律拒绝，只能本机重新开启
-        if PIN.blocked():
+        # 「关闭一切外部访问」优先：除本机外，连 health / 静态资源都挡（只放行图标和样式，好让提示页能看）
+        if PIN.blocked() and not ctx["local"] and path not in ALLOW_WHEN_BLOCKED:
             if path.startswith("/api/"):
                 return jsonify(
                     ok=False, error="外部访问已关闭，请到教室电脑本机重新开启",
                     code="external_blocked", blocked=True,
                 ), 403
             return render_template("blocked.html"), 403
+        if path.startswith("/static/") or path in PUBLIC:
+            return None
+        if ctx["local"]:
+            return None
         if not CONFIG.get("pin_required_lan"):
             return None
         if _logged_in():
