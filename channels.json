@@ -12,9 +12,9 @@
     "version": "3.1.0",
     "channel": "beta",
     "url": "https://github.com/github-xiaoli/class-call-system/releases/download/v3.1.0/3.1.0.zip",
-    "size": 374600119,
-    "sha256": "0c6d5375f96e154be9ead444131d5f8768cf755dd01aaad759e3dcf8718db314",
-    "notes": "v3.1.0 内测：叫号弹窗与语音同步、连续叫号依次显示、左上角应用列表按钮修复、点弹窗不再跳日志、启动不再自动开浏览器、发消息后清空输入",
+    "size": 374601743,
+    "sha256": "a97b335a75bd0ea3f80a4bcb81d6f015c2ab7731699fb82e92be81780c843f14",
+    "notes": "v3.1.0 内测：叫号弹窗与语音完全同步、连续叫号依次显示、左上角应用列表按钮修复、点弹窗不再跳日志、启动不再自动开浏览器、叫号后清空学号与备注、发消息后清空输入、设置页显示设备识别码并可导出",
     "published": "2026-12-03"
   },
   "dev": {
