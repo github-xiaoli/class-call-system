@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>设备管理 · 班级叫号器</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root { --blue:#2f5bff; --ink:#1f2b45; --muted:#7b869c; --line:#e6eaf2; --bg:#f4f6fb; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink);
+    font:15px/1.6 "Microsoft YaHei", system-ui, -apple-system, sans-serif; }
+  header { background:linear-gradient(90deg,#2b52e8,#3d6cff); color:#fff; padding:14px 20px;
+    display:flex; align-items:center; gap:10px; box-shadow:0 2px 10px rgba(30,60,150,.18); }
+  header h1 { font-size:16px; margin:0; font-weight:600; letter-spacing:.5px; }
+  header .spacer { flex:1; }
+  header button { background:rgba(255,255,255,.16); color:#fff; border:0; border-radius:9px;
+    padding:7px 12px; font:inherit; font-size:13px; cursor:pointer; }
+  header button:hover { background:rgba(255,255,255,.28); }
+  main { max-width:760px; margin:0 auto; padding:22px 16px 60px; display:grid; gap:16px; }
+  .card { background:#fff; border-radius:14px; padding:20px 22px; box-shadow:0 2px 12px rgba(20,40,90,.06); }
+  h2 { font-size:15px; margin:0 0 12px; display:flex; align-items:center; gap:8px; }
+  .badge { background:#eef2ff; color:var(--blue); border-radius:999px; font-size:12px; padding:1px 8px; }
+  label { display:block; font-size:12.5px; color:var(--muted); margin-bottom:4px; }
+  input { width:100%; padding:10px 12px; border:1px solid var(--line); border-radius:10px;
+    font:inherit; background:#fbfcff; outline:none; }
+  input:focus { border-color:#b9c8ff; box-shadow:0 0 0 3px rgba(60,100,255,.1); }
+  .grid3 { display:grid; grid-template-columns:repeat(3,1fr); gap:12px; }
+  @media (max-width:640px) { .grid3 { grid-template-columns:1fr; } }
+  .btn { border:0; border-radius:10px; padding:10px 16px; font:inherit; cursor:pointer; }
+  .btn.primary { background:var(--blue); color:#fff; }
+  .btn.ghost { background:#eef1f7; color:#41506b; }
+  .btn.mini { padding:5px 10px; font-size:12.5px; border-radius:8px; background:#eef1f7; color:#41506b; }
+  .btn.mini.danger { background:#fee2e2; color:#b3261e; }
+  .btn:active { transform:scale(.98); }
+  .row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+  .hint { color:var(--muted); font-size:12.5px; }
+  table { width:100%; border-collapse:collapse; table-layout:fixed; }
+  th, td { text-align:left; padding:10px 8px; border-bottom:1px solid #f1f4fa; font-size:14px; }
+  th { color:var(--muted); font-size:12.5px; font-weight:600; }
+  th:nth-child(1), td:nth-child(1) { width:38%; }
+  th:nth-child(2), td:nth-child(2) { width:24%; }
+  th:nth-child(3), td:nth-child(3) { width:24%; }
+  th:nth-child(4), td:nth-child(4) { width:14%; white-space:nowrap; }
+  td.mono { font-family:ui-monospace, Consolas, monospace; white-space:nowrap; font-size:13px; }
+  .tag { margin-left:6px; font-size:11px; padding:1px 6px; border-radius:6px; background:#eef2ff; color:#4f46e5; }
+  .msg { min-height:18px; font-size:12.5px; color:var(--muted); }
+  .msg.err { color:#b3261e; }
+  footer { text-align:center; color:#98a2b8; font-size:12px; padding:0 0 30px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>🔐 设备管理 · 班级叫号器</h1>
+  <span class="spacer"></span>
+  <button id="btn-lock" hidden>锁定</button>
+</header>
+
+<main>
+  <!-- 未登录 -->
+  <section class="card" id="lock-card">
+    <h2>输入管理密码</h2>
+    <div class="row">
+      <input id="pw" type="password" placeholder="管理密码（在教室电脑「设置 → 内网服务」里）" autocomplete="current-password">
+      <button id="btn-login" class="btn primary">进入</button>
+    </div>
+    <p class="msg" id="lock-msg"></p>
+    <p class="hint">这个页面只用来维护「设备识别码 / 主机名 / 设备名」这套云端名册，与教室电脑是否开机无关。</p>
+  </section>
+
+  <!-- 已登录 -->
+  <section class="card" id="new-card" hidden>
+    <h2>新建设备</h2>
+    <div class="grid3">
+      <div><label>设备识别码</label><input id="new-code" placeholder="如 1C745EE4DE62"></div>
+      <div><label>主机名</label><input id="new-host" placeholder="如 cc-1a2b3c"></div>
+      <div><label>设备名</label><input id="new-name" placeholder="如 三年二班教室电脑"></div>
+    </div>
+    <div class="row" style="margin-top:12px">
+      <button id="btn-add" class="btn primary">新建设备</button>
+      <span class="msg" id="add-msg"></span>
+    </div>
+  </section>
+
+  <section class="card" id="list-card" hidden>
+    <h2>设备列表 <span class="badge" id="count">0</span></h2>
+    <table>
+      <thead><tr><th>设备名</th><th>主机名</th><th>识别码</th><th>操作</th></tr></thead>
+      <tbody id="tbody"></tbody>
+    </table>
+    <p class="hint" id="empty" hidden>还没有设备</p>
+  </section>
+</main>
+
+<footer>班级叫号器 v3 · 设备名册由 Cloudflare 托管</footer>
+<script src="device.js"></script>
+</body>
+</html>

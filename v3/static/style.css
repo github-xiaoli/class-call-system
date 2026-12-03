@@ -834,3 +834,5 @@ body.remote-mode .local-only { display: none !important; }
   content: ""; animation: ccDots 1.4s steps(4, end) infinite;
 }
 @keyframes ccDots { 0% { content: ""; } 25% { content: "·"; } 50% { content: "··"; } 75% { content: "···"; } }
+
+.cc-conn-pct { font: 600 13px/1 "Microsoft YaHei", system-ui; color: #3b6bff; margin-top: -12px; }

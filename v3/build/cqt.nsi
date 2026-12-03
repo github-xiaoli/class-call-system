@@ -67,7 +67,7 @@ Section "主程序" SecMain
   ; 校验关键文件，缺一个就当作失败，别留半截安装
   IfFileExists "$INSTDIR\\version.json" 0 missing
   IfFileExists "$INSTDIR\\python\\pythonw.exe" 0 missing
-  IfFileExists "$INSTDIR\\run.py" 0 missing
+  IfFileExists "$INSTDIR\\start.py" 0 missing
   Goto verified
 
   missing:
@@ -84,9 +84,9 @@ Section "主程序" SecMain
 
   ; 快捷方式
   CreateDirectory "$SMPROGRAMS\\${APP_NAME}"
-  CreateShortCut "$SMPROGRAMS\\${APP_NAME}\\${APP_NAME}.lnk" "$INSTDIR\\python\\pythonw.exe" "run.py" "$INSTDIR" 0 SW_SHOWMINIMIZED "" "班级叫号器"
+  CreateShortCut "$SMPROGRAMS\\${APP_NAME}\\${APP_NAME}.lnk" "$INSTDIR\\python\\pythonw.exe" "start.py" "$INSTDIR" 0 SW_SHOWMINIMIZED "" "班级叫号器"
   CreateShortCut "$SMPROGRAMS\\${APP_NAME}\\卸载.lnk" "$INSTDIR\\uninstall.exe"
-  CreateShortCut "$DESKTOP\\${APP_NAME}.lnk" "$INSTDIR\\python\\pythonw.exe" "run.py" "$INSTDIR" 0 SW_SHOWMINIMIZED "" "班级叫号器"
+  CreateShortCut "$DESKTOP\\${APP_NAME}.lnk" "$INSTDIR\\python\\pythonw.exe" "start.py" "$INSTDIR" 0 SW_SHOWMINIMIZED "" "班级叫号器"
 
   ; 卸载项
   WriteRegStr HKLM "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\${APP_NAME}" "DisplayName" "${APP_NAME}"
@@ -105,11 +105,11 @@ SectionEnd
 
 ; 开机自启（默认勾选）：往「启动」文件夹放快捷方式，和设置页面里的开关是同一个东西
 Section "开机自动启动" SecAuto
-  CreateShortCut "$SMSTARTUP\\${APP_NAME}.lnk" "$INSTDIR\\python\\pythonw.exe" "run.py" "$INSTDIR" 0 SW_SHOWMINIMIZED "" "班级叫号器"
+  CreateShortCut "$SMSTARTUP\\${APP_NAME}.lnk" "$INSTDIR\\python\\pythonw.exe" "start.py" "$INSTDIR" 0 SW_SHOWMINIMIZED "" "班级叫号器"
 SectionEnd
 
 Function LaunchApp
-  Exec '"$INSTDIR\\python\\pythonw.exe" run.py'
+  Exec '"$INSTDIR\\python\\pythonw.exe" start.py'
 FunctionEnd
 
 Function StopApp

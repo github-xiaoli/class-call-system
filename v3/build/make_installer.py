@@ -36,9 +36,16 @@ PAYLOAD = BUILD / "payload"
 DIST = V3 / "dist-installer"
 SEVENZR = BUILD / "tools" / "7zr.exe"
 
-SKIP_DIRS = {"__pycache__", "dist", "dist-installer", "build", "data", ".git",
-             ".venv", "node_modules", "tools"}
+SKIP_DIRS = {"__pycache__", "dist", "dist-installer", "dist-release", "build", "data",
+             ".git", ".venv", "node_modules", "tools"}
 SKIP_EXT = {".pyc", ".pyo", ".log", ".part", ".tmp", ".bak", ".migrated"}
+# 这些包跟班级叫号器无关，装进去只是让安装包变大
+SKIP_PACKAGES = {
+    "playwright", "pymupdf", "fitz", "matplotlib", "torch", "pandas", "scipy",
+    "ipython", "jupyter", "jupyter_client", "jupyter_core", "notebook", "sphinx",
+    "pytest", "_pytest", "pip", "setuptools", "wheel", "tornado", "zmq",
+    "debugpy", "IPython", "nbconvert", "nbformat", "pygments",
+}
 
 
 def log(step: str, msg: str) -> None:
@@ -100,6 +107,11 @@ def stage_data(template: Path) -> None:
         if alt.exists():
             shutil.copy2(alt, dst_ico)
 
+    # 根目录的版本路由器：快捷方式调用的是它，升级后自动切到新版本目录
+    launcher = V3 / "deploy" / "start.py"
+    if launcher.exists():
+        shutil.copy2(launcher, PAYLOAD / "start.py")
+
     # 启动器：pythonw.exe run.py（run.py 自己会做迁移、看门狗、界面）
     (PAYLOAD / "启动-隐藏窗口.vbs").write_text(
         'CreateObject("WScript.Shell").Run "pythonw.exe run.py", 0, False\r\n', "gbk"
@@ -120,7 +132,13 @@ def _stage_site_packages() -> None:
     dst = PAYLOAD / "python" / "Lib" / "site-packages"
     dst.mkdir(parents=True, exist_ok=True)
     seen_dirs = set()
-    for entry in site.getsitepackages() + [site.getusersitepackages()] + list(sys.path):
+    # 优先用项目自己的 venv：真正的运行依赖（flask/aiortc/cv2…）装在这里，
+    # 而不是打包脚本所用的那个解释器里。
+    preferred = [
+        str(V3.parent.parent / ".venv-p2p" / "Lib" / "site-packages"),
+        str(V3 / ".venv" / "Lib" / "site-packages"),
+    ]
+    for entry in preferred + site.getsitepackages() + [site.getusersitepackages()] + list(sys.path):
         if not entry or "site-packages" not in entry.lower():
             continue
         p = Path(entry)
@@ -134,8 +152,13 @@ def _stage_site_packages() -> None:
             try:
                 if target.exists():
                     continue
+                if item.name.lower() in SKIP_PACKAGES:
+                    continue
+                if item.name == "__pycache__":
+                    continue
                 if item.is_dir():
-                    shutil.copytree(item, target, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+                    shutil.copytree(item, target, ignore=shutil.ignore_patterns(
+                        "__pycache__", "*.pyc", "tests", "test"))
                 else:
                     shutil.copy2(item, target)
             except Exception:  # noqa: BLE001
@@ -211,7 +234,8 @@ def pack_payload(version: str) -> Path:
     if out.exists():
         out.unlink()
     cmd = [str(sz), "a", "-t7z", "-m0=lzma2", "-mx=5", "-ms=off", "-mmt=on", str(out),
-           version, "python", "data", "start.bat", "启动-隐藏窗口.vbs", "version.json"]
+           version, "python", "data", "start.py", "start.bat",
+           "启动-隐藏窗口.vbs", "version.json"]
     log("4/6", "压缩 payload（这一步最慢）…")
     subprocess.run(cmd, cwd=str(PAYLOAD), check=True,
                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))

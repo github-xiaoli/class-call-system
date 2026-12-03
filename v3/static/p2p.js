@@ -78,6 +78,7 @@ const P2P = (() => {
         '<div class="cc-conn-card">' +
         '<div class="cc-conn-title">正在建立加密连接<span class="cc-conn-dots"></span></div>' +
         '<div class="cc-conn-sub" id="cc-conn-sub">' + (text || "正在打洞，请稍候") + "</div>" +
+        '<div class="cc-conn-pct" id="cc-conn-pct">0%</div>' +
         '<div class="cc-rocket-track">' +
         '<div class="cc-rocket-fill" id="cc-rocket-fill"></div>' +
         '<div class="cc-rocket cc-rocket-fly" id="cc-rocket">🚀</div>' +
@@ -99,8 +100,11 @@ const P2P = (() => {
     paint() {
       const fill = document.getElementById("cc-rocket-fill");
       const rocket = document.getElementById("cc-rocket");
-      if (fill) fill.style.width = this.pct + "%";
-      if (rocket) rocket.style.left = this.pct + "%";
+      const pctEl = document.getElementById("cc-conn-pct");
+      const v = Math.max(0, Math.min(100, Math.round(this.pct)));
+      if (fill) fill.style.width = v + "%";
+      if (rocket) rocket.style.left = v + "%";
+      if (pctEl) pctEl.textContent = v + "%";
     },
     done(text) {
       if (!this.el) return;

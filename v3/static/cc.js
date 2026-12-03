@@ -74,21 +74,10 @@ const CC = (() => {
   async function remoteBoot() {
     if (!state.remote || !window.P2P) return false;
     if (P2P.isReady()) return true;
-    if (sessionStorage.getItem(SS_CHOSEN) === "1") return P2P.isReady();
-    const list = devices();
-    const pin = P2P.savedPin();
-    if (list.length === 1 && pin) {
-      try {
-        await P2P.connect(list[0].hostname, pin);
-        sessionStorage.setItem(SS_CHOSEN, "1");
-        toast("已连上 " + (list[0].name || list[0].hostname));
-        return true;
-      } catch (e) {
-        /* 自动连失败就弹选择框 */
-      }
-    }
+    // 按用户要求：不管记住几台设备，都让用户自己选一次（PIN 会自动带出来）
     return false;
   }
+
 
   async function ensureP2P() {
     if (!state.remote) return;
@@ -96,15 +85,23 @@ const CC = (() => {
     if (await remoteBoot()) return;
     await connectDialog();
     if (!P2P.isReady()) throw new Error("还没连上教室电脑");
+    armAutoReconnect();
   }
 
-  /** 顶栏的「切换设备」：断开当前连接，重新选设备。 */
+  /** 顶栏的「切换设备」：断开当前连接，重新选设备。
+   *  以前这里 location.reload()，整页重载会闪一下、还要重建 P2P；
+   *  现在改成软清理 + 只重画当前页面。 */
   async function switchDevice() {
     sessionStorage.removeItem(SS_CHOSEN);
     try {
-      if (window.P2P) P2P.forget && P2P.forget();
+      if (window.P2P && P2P.forget) P2P.forget();
+      if (window.P2P && P2P.reset) { try { P2P.reset(true); } catch (e) { /* 忽略 */ } }
     } catch (e) { /* 忽略 */ }
-    location.reload();
+    const page = (document.body.dataset.page || "index");
+    if (window.navigate) {
+      navigate(page, false);
+    }
+    setTimeout(() => { try { connectDialog(); } catch (e) { /* 忽略 */ } }, 60);
   }
 
   async function api(cmd, payload) {
