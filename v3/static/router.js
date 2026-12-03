@@ -101,9 +101,24 @@ document.addEventListener("click", (e) => {
 
 window.addEventListener("popstate", () => navigate(pageFromPath(location.pathname), false));
 
-document.addEventListener("DOMContentLoaded", () => {
+document.addEventListener("DOMContentLoaded", async () => {
   const start = window.__CC_INITIAL_PAGE
     || (new URLSearchParams(location.search).get("p"))
     || pageFromPath(location.pathname);
+
+  // 校外模式：先把连接框要出来，再渲染页面。
+  // 以前是先渲染整页、弹出连接框，用户会觉得「页面刷了两次」。
+  const remote = window.CC && CC.state && CC.state.remote;
+  if (remote && window.P2P && !P2P.isReady()) {
+    const view = document.getElementById("cc-view");
+    if (view) {
+      view.className = "page-wrap";
+      view.innerHTML = '<div class="panel" style="max-width:420px;margin:36px auto;text-align:center">'
+        + '<p class="hint">正在准备连接教室电脑…</p></div>';
+    }
+    try {
+      await CC.connectDialog();
+    } catch (e) { /* 用户取消就正常渲染页面 */ }
+  }
   navigate(CC_PAGEDEFS[start] ? start : "index", false);
 });

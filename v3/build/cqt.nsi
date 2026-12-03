@@ -78,6 +78,13 @@ Section "主程序" SecMain
     Abort
 
   verified:
+  ; 放行局域网访问（手机/平板直连这台电脑的网页服务）
+  DetailPrint "正在添加防火墙规则（局域网访问）…"
+  nsExec::ExecToLog 'netsh advfirewall firewall delete rule name="班级叫号器-局域网访问"'
+  Pop $0
+  nsExec::ExecToLog 'netsh advfirewall firewall add rule name="班级叫号器-局域网访问" dir=in action=allow protocol=TCP localport=8848 profile=any description="班级叫号器网页服务"'
+  Pop $0
+
   ; 数据目录要给普通用户写权限（存名单、OTA 更新、日志都写这里）
   nsExec::ExecToLog 'icacls "$INSTDIR" /grant *S-1-5-32-545:(OI)(CI)M /T /C'
   Pop $0
@@ -130,6 +137,10 @@ Section "Uninstall"
 
   DeleteRegKey HKLM "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\${APP_NAME}"
   DeleteRegKey HKLM "Software\\${APP_NAME}"
+
+  ; 清掉安装时加的防火墙规则
+  nsExec::ExecToLog 'netsh advfirewall firewall delete rule name="班级叫号器-局域网访问"'
+  Pop $0
 
   ; 数据留不留，问一句；静默卸载默认保留
   IfSilent keep_data

@@ -934,12 +934,24 @@ class DesktopUI:
         nid = (self._tray_hwnd, 0, win32gui.NIF_ICON | win32gui.NIF_MESSAGE | win32gui.NIF_TIP,
                TRAY_MSG, self._hicon, tip)
         try:
-            if not win32gui.Shell_NotifyIcon(win32gui.NIM_ADD, nid):
-                print("[托盘] Shell_NotifyIcon 失败（可能被系统策略禁用）", flush=True)
-            # Win7+ 需要声明版本，否则部分系统只显示旧式图标
-            win32gui.Shell_NotifyIcon(win32gui.NIM_SETVERSION, (self._tray_hwnd, 0, 4, NOTIFYICON_VERSION_4, 0, 0, ""))
+            # 注意：Shell_NotifyIcon 成功时返回 None（不是 True），失败才抛异常
+            win32gui.Shell_NotifyIcon(win32gui.NIM_ADD, nid)
+            print("[托盘] 图标已加入通知区域", flush=True)
         except Exception as exc:  # noqa: BLE001
             print("[托盘] 添加失败：%s" % exc, flush=True)
+            # 5 = 拒绝访问：进程不在用户交互桌面会话里（比如被服务/自动化启动）
+            print("[托盘] 提示：用你自己的账号双击「启动-隐藏窗口.vbs」启动即可看到图标", flush=True)
+            return
+
+        # 可选：声明通知图标版本（失败不影响图标显示，不刷屏）
+        try:
+            win32gui.Shell_NotifyIcon(
+                win32gui.NIM_SETVERSION,
+                (self._tray_hwnd, 0, win32gui.NIF_ICON | win32gui.NIF_MESSAGE | win32gui.NIF_TIP,
+                 TRAY_MSG, self._hicon, tip),
+            )
+        except Exception:  # noqa: BLE001
+            pass
 
     def _tray_proc(self, hwnd, msg, wparam, lparam):
         if msg == TRAY_MSG:
