@@ -10,6 +10,7 @@ from __future__ import annotations
 import io
 import os
 import threading
+import time
 from pathlib import Path
 
 from flask import (
@@ -139,6 +140,7 @@ def create_app() -> Flask:
             return jsonify(ok=False, error="只能在本机导出"), 403
         from core.device import machine_code
         from core.pin import PIN
+        from urllib.parse import quote
 
         cfg = CONFIG.as_dict()
         code = str(cfg.get("device_code") or "") or machine_code()
@@ -164,7 +166,7 @@ def create_app() -> Flask:
         resp.headers["Content-Type"] = "text/plain; charset=utf-8"
         resp.headers["Content-Disposition"] = (
             "attachment; filename=\"classcaller-%s.txt\"; filename*=UTF-8''%s"
-            % (code, urllib.parse.quote("设备标识-%s.txt" % code))
+            % (code, quote("设备标识-%s.txt" % code))
         )
         resp.headers["Cache-Control"] = "no-store"
         return resp

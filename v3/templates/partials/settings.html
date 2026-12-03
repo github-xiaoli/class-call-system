@@ -55,6 +55,11 @@
     <div class="kv"><span class="k">手机/平板</span><span class="v" id="net-lan">—</span></div>
     <div class="kv"><span class="k">PIN 码</span><span class="v pin-big" id="net-pin">—</span></div>
     <div class="kv"><span class="k">管理密码</span><span class="v" id="net-admin">—</span></div>
+    <div class="kv"><span class="k">设备识别码</span><span class="v" id="net-code">—</span></div>
+    <div style="display:flex;gap:8px;margin:6px 0 12px">
+      <button id="btn-identity" class="btn ghost">导出设备信息（txt）</button>
+      <button id="btn-copy-code" class="btn ghost">复制识别码</button>
+    </div>
     <div class="form-grid">
       <label>端口 <input id="set-port" type="number" min="1" max="65535" /></label>
       <label class="checkbox"><input id="set-pin-required" type="checkbox" /> 局域网访问需要 PIN</label>

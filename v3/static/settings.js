@@ -104,6 +104,7 @@
       $("net-pin").textContent = "已登录（PIN 只在本机显示）";
     }
     $("net-room").textContent = st.hostname || "—";
+    if ($("net-code")) $("net-code").textContent = st.device_code || "—";
     if ($("net-remote-url")) {
       const ru = cfg.remote_url || "";
       $("net-remote-url").innerHTML = ru
@@ -193,6 +194,28 @@
           $("net-admin").textContent = d.password;
           toast("管理密码已更新");
         } catch (e) { toast(e.message); }
+      });
+    }
+    if ($("btn-identity")) {
+      $("btn-identity").addEventListener("click", () => {
+        // 本机导出：直接下载 txt（识别码 / 主机名 / PIN / 地址）
+        const a = document.createElement("a");
+        a.href = "/api/identity.txt";
+        a.download = "班级叫号器-设备信息.txt";
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+      });
+    }
+    if ($("btn-copy-code")) {
+      $("btn-copy-code").addEventListener("click", async () => {
+        const code = ($("net-code") || {}).textContent || "";
+        try {
+          await navigator.clipboard.writeText(code);
+          toast("识别码已复制：" + code);
+        } catch (e) {
+          prompt("复制下面的识别码", code);
+        }
       });
     }
     if ($("btn-unblock")) {
