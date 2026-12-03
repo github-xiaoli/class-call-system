@@ -3,10 +3,10 @@
     "version": "3.1.0",
     "channel": "stable",
     "url": "https://github.com/github-xiaoli/class-call-system/releases/download/v3.1.0/3.1.0.zip",
-    "size": 537694458,
-    "sha256": "03e0d31c1a8d8cb97704bead78201d7028ebaa3bfc42516e4c87b5e8b4fa9902",
-    "notes": "3.1.0：设备管理免连接（直连云端）、托盘图标兜底、静默启动无黑窗、云端调用自动重试",
-    "published": "2026-12-02"
+    "size": 374542412,
+    "sha256": "168548813a8221acbe7c6c28304aec0ab37fca33317a12e84827ac0cc142c94b",
+    "notes": "3.1.0：设备管理独立到 device.xhzx.qzz.io、每次选设备、连接显示百分比、掉线静默重连",
+    "published": "2026-12-03"
   },
   "beta": {
     "version": "2.0.37",
