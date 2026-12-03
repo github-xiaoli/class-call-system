@@ -79,12 +79,21 @@ const CC = (() => {
   }
 
 
+  let promptDismissed = false;   // 用户关过一次连接框 → 不再自动弹，避免每次切页都卡在弹窗上
+
   async function ensureP2P() {
     if (!state.remote) return;
     if (window.P2P && P2P.isReady()) return;
     if (await remoteBoot()) return;
+    if (promptDismissed) {
+      throw new Error("还没连接教室电脑，点右下角「切换设备」重新连接");
+    }
     await connectDialog();
-    if (!P2P.isReady()) throw new Error("还没连上教室电脑");
+    if (!P2P.isReady()) {
+      promptDismissed = true;
+      throw new Error("还没连上教室电脑，点右下角「切换设备」重新连接");
+    }
+    promptDismissed = false;
     armAutoReconnect();
   }
 
@@ -131,60 +140,61 @@ const CC = (() => {
   /* ----------------------------------------------------- P2P 连接对话框 */
   let dialogPromise = null;
 
+  /** 记住某台设备的 PIN（按主机名分开存） */
+  function pinFor(host) {
+    try { return localStorage.getItem("cc_pin_" + host) || ""; } catch (e) { return ""; }
+  }
+
+  function rememberPin(host, pin) {
+    try {
+      if (pin) localStorage.setItem("cc_pin_" + host, pin);
+      localStorage.setItem("cc_p2p_pin", pin || "");
+      localStorage.setItem("cc_p2p_room", host || "");
+    } catch (e) { /* 忽略 */ }
+  }
+
+  /**
+   * 连接对话框：
+   *  标题行右上角「+ 添加设备」→ 弹出表单填「主机名 + PIN」；
+   *  下面只列连过的设备，点「连接」即可；若这台设备没存过 PIN，再问一次 PIN。
+   */
   function connectDialog() {
     if (dialogPromise) return dialogPromise;
     dialogPromise = new Promise((resolve) => {
-      const known = devices();
-      const rows = known.map((d) => (
-        '<div class="cc-dev-row" data-host="' + esc(d.hostname) + '">' +
-        '<div class="cc-dev-main"><span class="cc-dev-name">' + esc(d.name || d.hostname) + "</span>" +
-        '<button class="btn primary small cc-dev-go" data-host="' + esc(d.hostname) + '">连接</button></div>' +
-        '<div class="cc-dev-meta"><span>识别码 ' + esc(d.code || "—") + "</span>" +
-        "<span>主机名 " + esc(d.hostname) + "</span></div></div>"
-      )).join("");
-
       const mask = document.createElement("div");
       mask.className = "modal-mask";
       mask.innerHTML =
         '<div class="modal" style="max-width:460px">' +
-        '<div class="modal-head"><h3>连接教室电脑</h3></div>' +
-        '<div class="modal-body">' +
-        // 手动输入主机名
-        '<div class="cc-row">' +
-        '<span class="cc-row-label">手动输入主机名连接</span>' +
-        '<input id="cc-host" maxlength="24" placeholder="例如 cc-1a2b3c" />' +
-        '<button class="btn primary" id="cc-conn-go">连接</button>' +
+        '<div class="modal-head" style="display:flex;align-items:center;gap:10px">' +
+        "<h3 style=\"flex:1\">连接教室电脑</h3>" +
+        '<button class="btn primary small" id="cc-add-dev">＋ 添加设备</button>' +
+        '<button class="cc-dlg-close" id="cc-dlg-close" title="关闭" aria-label="关闭">×</button>' +
         "</div>" +
-        // 连过的设备
-        (known.length ? '<div class="cc-sep"></div>' + rows : "") +
-        // PIN
-        '<div class="cc-row" style="margin-top:14px">' +
-        '<span class="cc-row-label">PIN 码</span>' +
-        '<input id="cc-pin" inputmode="numeric" maxlength="6" type="password" placeholder="6 位 PIN" />' +
-        "</div>" +
-        '<p class="hint" id="cc-conn-msg" style="min-height:20px;margin-top:8px"></p>' +
-        '<p class="hint">主机名和 PIN 在教室电脑的「设置 → 内网服务」里；画面和文件只在手机与那台电脑之间直连，不经过服务器。</p>' +
-        "</div></div>";
+        '<div class="modal-body" id="cc-dlg-body"></div>' +
+        "</div>";
       document.body.appendChild(mask);
 
-      const hostEl = mask.querySelector("#cc-host");
-      const pinEl = mask.querySelector("#cc-pin");
-      const msgEl = mask.querySelector("#cc-conn-msg");
-      const goEl = mask.querySelector("#cc-conn-go");
-      hostEl.value = (window.P2P && P2P.savedRoom()) || "";
-      pinEl.value = (window.P2P && P2P.savedPin()) || "";
+      const body = mask.querySelector("#cc-dlg-body");
+      const msg = (text, bad) => {
+        const el = body.querySelector(".cc-dlg-msg");
+        if (!el) return;
+        el.textContent = text || "";
+        el.style.color = bad ? "#b3261e" : "#7b869c";
+      };
 
-      const submit = async (hostname) => {
-        const host = String(hostname || hostEl.value || "").trim();
-        if (!host) { msgEl.textContent = "请填主机名"; return; }
-        goEl.disabled = true;
-        goEl.textContent = "连接中…";
-        msgEl.textContent = "";
+      const finish = (name) => {
+        promptDismissed = false;
+        sessionStorage.setItem(SS_CHOSEN, "1");
+        mask.remove();
+        dialogPromise = null;
+        toast("已连上 " + name);
+        resolve(true);
+      };
+
+      async function connectTo(host, pin) {
+        msg("正在连接 " + host + " …");
         try {
-          const pin = String(pinEl.value || "").trim();
-      // 只要用户输过 PIN 就记住（下次打开自动带出来，连过的设备还能自动进入）
-      try { if (pin) localStorage.setItem("cc_p2p_pin", pin); } catch (e) { /* 忽略 */ }
-      await P2P.connect(host, pin, window.__CC_MODE || "screen");
+          await P2P.connect(host, pin, window.__CC_MODE || "screen");
           let name = host;
           let code = "";
           try {
@@ -192,29 +202,123 @@ const CC = (() => {
             name = st.device_name || st.hostname || name;
             code = st.device_code || "";
           } catch (e) { /* 忽略 */ }
+          rememberPin(host, pin);
           rememberDevice(st_hostname(host), name, code);
-          sessionStorage.setItem(SS_CHOSEN, "1");
-          mask.remove();
-          dialogPromise = null;
-          toast("已连上 " + name);
-          resolve(true);
+          finish(name);
         } catch (e) {
-          msgEl.textContent = e.message || "连接失败";
-          goEl.disabled = false;
-          goEl.textContent = "连接";
+          msg(e.message || "连接失败", true);
         }
-      };
+      }
 
-      goEl.addEventListener("click", () => submit(hostEl.value));
-      hostEl.addEventListener("keydown", (e) => { if (e.key === "Enter") submit(hostEl.value); });
-      pinEl.addEventListener("keydown", (e) => { if (e.key === "Enter") submit(hostEl.value); });
-      mask.querySelectorAll(".cc-dev-go").forEach((b) => {
-        b.addEventListener("click", () => {
-          hostEl.value = b.dataset.host;
-          submit(b.dataset.host);
+      function renderList() {
+        const known = devices();
+        const rows = known.map((d) => (
+          '<div class="cc-dev-row" data-host="' + esc(d.hostname) + '">' +
+          '<div class="cc-dev-main"><span class="cc-dev-name">' + esc(d.name || d.hostname) + "</span>" +
+          '<span class="cc-dev-ops">' +
+          '<button class="btn ghost small cc-dev-del" data-host="' + esc(d.hostname) + '" title="删除这台设备">删除</button>' +
+          '<button class="btn primary small cc-dev-go" data-host="' + esc(d.hostname) + '">连接</button>' +
+          "</span></div>" +
+          '<div class="cc-dev-meta"><span>识别码 ' + esc(d.code || "—") + "</span>" +
+          "<span>主机名 " + esc(d.hostname) + "</span></div></div>"
+        )).join("");
+
+        body.innerHTML =
+          (known.length ? rows : '<p class="hint">还没有添加过设备，点右上角「＋ 添加设备」，'
+            + "填教室电脑的主机名和 PIN 就行。</p>") +
+          '<p class="hint cc-dlg-msg" style="min-height:20px;margin-top:10px"></p>' +
+          '<p class="hint">主机名和 PIN 在教室电脑的「设置 → 内网服务」里；画面和文件只在手机与那台电脑之间直连。</p>';
+
+        body.querySelectorAll(".cc-dev-go").forEach((b) => {
+          b.addEventListener("click", () => {
+            const host = b.dataset.host;
+            const pin = pinFor(host) || P2P.savedPin();
+            if (pin) connectTo(host, pin);
+            else renderPin(host);
+          });
         });
-      });
-      setTimeout(() => (hostEl.value ? pinEl : hostEl).focus(), 100);
+        body.querySelectorAll(".cc-dev-del").forEach((b) => {
+          b.addEventListener("click", (ev) => {
+            ev.stopPropagation();
+            const host = b.dataset.host;
+            if (!confirm("从列表里删除设备「" + host + "」？\n（只是这台手机不再记住它，教室电脑和云端登记不受影响）")) return;
+            forgetDevice(host);
+            try { localStorage.removeItem("cc_pin_" + host); } catch (e) { /* 忽略 */ }
+            renderList();
+          });
+        });
+      }
+
+      function renderPin(host) {
+        body.innerHTML =
+          '<p class="hint" style="margin-bottom:8px">连接 <b>' + esc(host) + "</b> 需要 PIN 码</p>" +
+          '<div class="cc-row"><span class="cc-row-label">PIN 码</span>' +
+          '<input id="cc-pin" inputmode="numeric" maxlength="6" type="password" placeholder="6 位 PIN" /></div>' +
+          '<p class="hint cc-dlg-msg" style="min-height:20px;margin-top:8px"></p>' +
+          '<div class="row" style="display:flex;gap:10px;margin-top:6px">' +
+          '<button class="btn primary" id="cc-pin-go">连接</button>' +
+          '<button class="btn ghost" id="cc-pin-back">返回</button></div>';
+        const pinEl = body.querySelector("#cc-pin");
+        pinEl.focus();
+        const go = () => {
+          const pin = String(pinEl.value || "").trim();
+          if (pin.length < 4) { msg("PIN 位数不对", true); return; }
+          connectTo(host, pin);
+        };
+        body.querySelector("#cc-pin-go").addEventListener("click", go);
+        pinEl.addEventListener("keydown", (e) => { if (e.key === "Enter") go(); });
+        body.querySelector("#cc-pin-back").addEventListener("click", renderList);
+      }
+
+      function renderForm() {
+        body.innerHTML =
+          '<div class="cc-field"><label>主机名</label>' +
+          '<input id="cc-add-host" maxlength="24" placeholder="例如 cc-1a2b3c" /></div>' +
+          '<div class="cc-field"><label>PIN 码</label>' +
+          '<input id="cc-add-pin" inputmode="numeric" maxlength="6" type="password" placeholder="6 位数字" /></div>' +
+          '<div class="cc-field"><label>设备名（可选）</label>' +
+          '<input id="cc-add-name" maxlength="24" placeholder="例如 三年二班教室电脑" /></div>' +
+          '<p class="hint cc-dlg-msg" style="min-height:20px;margin-top:8px"></p>' +
+          '<div style="display:flex;gap:10px;margin-top:6px">' +
+          '<button class="btn primary" id="cc-add-go">保存并连接</button>' +
+          '<button class="btn ghost" id="cc-add-cancel">取消</button></div>';
+
+        const hostEl = body.querySelector("#cc-add-host");
+        const pinEl = body.querySelector("#cc-add-pin");
+        const nameEl = body.querySelector("#cc-add-name");
+        // 预填上次用过的（切换设备时方便）
+        hostEl.value = P2P.savedRoom() || "";
+        pinEl.value = P2P.savedPin() || "";
+        hostEl.focus();
+
+        const go = async () => {
+          const host = st_hostname(hostEl.value);
+          const pin = String(pinEl.value || "").trim();
+          const name = String(nameEl.value || "").trim();
+          if (!host) { msg("请填主机名", true); return; }
+          if (pin.length < 4) { msg("请填 6 位 PIN", true); return; }
+          rememberDevice(host, name || host, "");
+          await connectTo(host, pin);
+        };
+        body.querySelector("#cc-add-go").addEventListener("click", go);
+        body.querySelector("#cc-add-cancel").addEventListener("click", renderList);
+        [hostEl, pinEl, nameEl].forEach((el) => {
+          el.addEventListener("keydown", (e) => { if (e.key === "Enter") go(); });
+        });
+      }
+
+      const close = () => {
+        mask.remove();
+        dialogPromise = null;
+        promptDismissed = true;
+        resolve(false);
+      };
+      mask.querySelector("#cc-dlg-close").addEventListener("click", close);
+      mask.addEventListener("click", (e) => { if (e.target === mask) close(); });
+
+      mask.querySelector("#cc-add-dev").addEventListener("click", renderForm);
+      renderList();
+      if (!devices().length) renderForm();      // 第一次用：直接给表单
     });
     return dialogPromise;
   }
@@ -223,7 +327,8 @@ const CC = (() => {
   async function downloadFile(path, name) {
     if (!state.remote) {
       const a = document.createElement("a");
-      a.href = "/api/fs/download?path=" + encodeURIComponent(path);
+      a.href = "/api/fs/download?path=" + encodeURIComponent(path)
+        + (name ? "&name=" + encodeURIComponent(name) : "");
       a.download = name || "";
       document.body.appendChild(a);
       a.click();
@@ -257,11 +362,17 @@ const CC = (() => {
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 30000);
-    toast("已下载 " + fileName + "（" + Math.round(size / 1024) + " KB）");
+    const sizeText = size < 1024 ? size + " B"
+      : size < 1024 * 1024 ? (size / 1024).toFixed(1) + " KB"
+      : (size / 1024 / 1024).toFixed(1) + " MB";
+    toast("已下载 " + fileName + "（" + sizeText + "）");
   }
 
   async function uploadFiles(dir, fileList, onProgress) {
-    if (!state.remote) {
+    // 文件夹上传时浏览器会给出 webkitRelativePath（如 "资料/a/b.txt"），
+    // 走分块接口才能保留目录结构；单文件仍走一次性上传（更快）。
+    const hasRel = Array.from(fileList).some((f) => f.webkitRelativePath);
+    if (!state.remote && !hasRel) {
       const fd = new FormData();
       fd.append("path", dir);
       for (const f of fileList) fd.append("file", f, f.name);
@@ -296,9 +407,10 @@ const CC = (() => {
           b64 += String.fromCharCode.apply(null, bin.subarray(i, i + step));
         }
         const eof = off + slice.length >= buf.length;
+        const relName = file.webkitRelativePath || file.name;
         await api("fs.write", {
           dir: dir,
-          name: file.name,
+          name: relName,
           off: off,
           data: btoa(b64),
           eof: eof,

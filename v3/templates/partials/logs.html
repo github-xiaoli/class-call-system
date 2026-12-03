@@ -1,5 +1,13 @@
 <!-- cc-main-class: page-wrap -->
   <section class="panel">
+    <div class="pad-row">
+      <button id="btn-refresh" class="btn ghost">刷新</button>
+      <button id="btn-clear" class="btn danger">清空日志</button>
+    </div>
+    <p class="hint">这里记录主机名申领、P2P 连接、PIN 校验、升级等事件。</p>
+  </section>
+
+  <section class="panel">
     <p class="hint">只记录本机发生的关键动作（叫号、导入、登录、远控注入等），不上传任何服务器。</p>
     <ul class="log-list" id="log-list"></ul>
     <div id="log-empty" class="empty">暂无记录</div>

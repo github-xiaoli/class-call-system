@@ -27,9 +27,10 @@ from .config import CONFIG
 from .desk import SCREEN
 from .store import STORE
 
+# Cloudflare 的 STUN 和信令在同一张网上，国内可达；Google 的在国内经常不可达，
+# 一旦不可达 aiortc 会等到超时才继续，连接就慢好几秒。所以只保留 Cloudflare，
+# 需要的话可以在 config.json 里用 stun_urls 覆盖。
 STUN = [
-    "stun:stun.l.google.com:19302",
-    "stun:stun1.l.google.com:19302",
     "stun:stun.cloudflare.com:3478",
 ]
 

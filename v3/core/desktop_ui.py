@@ -336,7 +336,7 @@ class CardPopup:
             "num": _make_font(46, 700),
             "name": _make_font(24, 700),
             "line": _make_font(17),
-            "tag": _make_font(15),
+            "tag": _make_font(16),
         }
         win32gui.ShowWindow(self.hwnd, win32con.SW_SHOWNOACTIVATE)
         if self.STAY_MS:
@@ -370,7 +370,11 @@ class CardPopup:
             self.close()
             return 0
         if msg == win32con.WM_LBUTTONDOWN:
-            self.ui.on_popup_click(self)
+            # 以前这里无条件 self.ui.on_popup_click(self)，而那个回调是「打开 /logs」，
+            # 结果点一下叫号弹窗就把浏览器跳到运行日志页，很莫名其妙。
+            # 现在只有把 CLICK_OPENS 指到具体页面时才跳转，其余弹窗点了就是「关掉」。
+            if getattr(self, "CLICK_OPENS", ""):
+                self.ui.on_popup_click(self)
             self.close()
             return 0
         return win32gui.DefWindowProc(hwnd, msg, wparam, lparam)
@@ -384,8 +388,9 @@ class CallPopup(CardPopup):
 
     def paint_body(self, hdc):
         d = self.data
-        _draw_text(hdc, "叫号", (22, 16, 120, 30), self.fonts["tag"], MUTED)
-        _draw_text(hdc, str(d.get("number", "")), (20, 34, 200, 96), self.fonts["num"], GREEN)
+        # 「叫号」两个字：字号 15 时行高约 20px，原来给的框只有 14px 高，顶上一截被裁掉
+        _draw_text(hdc, "叫号", (22, 12, 170, 38), self.fonts["tag"], MUTED)
+        _draw_text(hdc, str(d.get("number", "")), (20, 38, 200, 100), self.fonts["num"], GREEN)
         _draw_text(hdc, str(d.get("name", "")), (210, 44, 440, 96), self.fonts["name"], BLUE)
         line = "到 %s 办公室" % (d.get("teacher") or "老师")
         _draw_text(hdc, line, (22, 104, 440, 132), self.fonts["line"], TEXT)
@@ -678,6 +683,9 @@ class DesktopUI:
         self._update: UpdateWindow | None = None
         self._running = False
         self._quit_cb = None
+        # 连续叫号：排队显示，等上一位的语音播完、弹窗收起，再显示下一位
+        self._call_queue: list[dict] = []
+        self._call_active: dict | None = None
 
     # ---------------------------------------------------------------- 对外
     def records(self):
@@ -738,7 +746,10 @@ class DesktopUI:
         self._q.put(("remote_close", None))
 
     def on_popup_click(self, popup):
-        self.open_url("/logs")
+        # 只有声明了 CLICK_OPENS 的弹窗才跳页（目前没有），默认就是关掉弹窗
+        target = getattr(popup, "CLICK_OPENS", "") or ""
+        if target:
+            self.open_url(target)
 
     # -------- 05 面板
     def show_panel(self):
@@ -817,9 +828,10 @@ class DesktopUI:
 
     def _handle(self, kind: str, val):
         if kind == "call":
-            if self._call is None:
-                self._call = CallPopup(self)
-            self._call.show(val or {})
+            # 不直接 show()：连号时会立刻把上一位顶掉。
+            # 先入队，等上一位的语音播完 + 弹窗收起，再由 _maybe_show_next_call() 显示。
+            self._call_queue.append(val or {})
+            self._maybe_show_next_call()
         elif kind == "message":
             if self._msg is None:
                 self._msg = MessagePopup(self)
@@ -890,9 +902,48 @@ class DesktopUI:
             self._running = False
 
     def _tick(self):
-        """每秒刷新面板标题（错误次数、主机名等）。"""
+        """每秒刷新面板标题（错误次数、主机名等），顺带调度排队的叫号弹窗。"""
         if self._panel and self._panel.hwnd and win32gui.IsWindow(self._panel.hwnd):
             win32gui.InvalidateRect(self._panel.hwnd, (0, 360, PanelWindow.W, 400), True)
+        # 上一条的弹窗已经收起（计时到期 / 被点掉）→ 清掉标记，看看队列里还有没有下一位
+        if self._call_active is not None:
+            alive = self._call is not None and getattr(self._call, "hwnd", None) \
+                and win32gui.IsWindow(self._call.hwnd)
+            if not alive:
+                self._call_active = None
+                self._call_wait_since = time.time() if self._call_queue else 0
+        # 队列里还有人在等：这一条要等上一位念完才显示
+        if self._call_active is None and self._call_queue and not getattr(self, "_call_wait_since", 0):
+            self._call_wait_since = time.time()
+        self._maybe_show_next_call(first_ok=False)
+
+    # -------- 叫号排队
+    def _maybe_show_next_call(self, first_ok: bool = True):
+        """显示下一位的前提：
+        - 当前没有正在显示的叫号；
+        - 上一位的语音已经播完（第一条不用等，叫号当下就该弹出来）；
+        - 实在等太久（>15 秒）也不再等，避免语音卡住导致弹窗永远不出来。
+        """
+        if self._call_active is not None or not self._call_queue:
+            return
+        busy = False
+        try:
+            from .tts import SPEAKER
+
+            busy = bool(SPEAKER.busy)
+        except Exception:  # noqa: BLE001  取不到就当成空闲
+            busy = False
+        if busy and not first_ok:
+            waited = time.time() - getattr(self, "_call_wait_since", 0) if getattr(self, "_call_wait_since", 0) else 0
+            if waited < 15:
+                return
+        rec = self._call_queue.pop(0)
+        self._call_active = rec
+        self._call_shown = getattr(self, "_call_shown", 0) + 1
+        self._call_wait_since = 0
+        if self._call is None:
+            self._call = CallPopup(self)
+        self._call.show(rec or {})
 
     # -------- 托盘
     def _create_tray(self):

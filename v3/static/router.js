@@ -40,9 +40,20 @@ function pageFromPath(path) {
 }
 
 function markActiveNav(name) {
+  const cur = (location.pathname || "/").replace(/\/+$/, "") || "/";
   document.querySelectorAll(".app-item").forEach((a) => {
-    const target = a.dataset.page || pageFromPath(a.getAttribute("href") || "/");
-    a.classList.toggle("active", target === name);
+    const href = (a.getAttribute("href") || "/").replace(/\/+$/, "") || "/";
+    const target = a.dataset.page || pageFromPath(href);
+    let on = target === name;
+    // 设置类有四个子页：只点亮当前路径对应的那一个，
+    // 否则四个会一起变蓝（底色看起来就是错的）
+    if (target === "settings") {
+      // Cloudflare Pages 会把 /settings/network 规范成 /settings，这时按 ?tab= 或默认「个性化」处理
+      const tab = new URLSearchParams(location.search).get("tab") || "";
+      const curHref = cur === "/settings" ? "/settings/" + (tab || "personal") : cur;
+      on = on && href === curHref;
+    }
+    a.classList.toggle("active", on);
   });
 }
 
@@ -70,11 +81,20 @@ async function navigate(name, push, href) {
     ccCurrent = target;
     if (push !== false) {
       const url = href || CC_PAGE_PATHS[target] || "/";
-      if (location.pathname + location.search !== url) history.pushState({ page: target }, "", url);
+      if (url.startsWith("/") && location.pathname + location.search !== url) {
+        try { history.pushState({ page: target }, "", url); } catch (err) { /* 非法地址就别改 URL */ }
+      }
     }
     markActiveNav(target);
     const def = CC_PAGEDEFS[target];
-    if (def && def.init) await def.init();
+    if (def && def.init) {
+      // 页面初始化最多等 10 秒：比如校外未连接时 init 会去等「连接对话框」，
+      // 用户不理会就会把 ccBusy 一直挂住，表现就是「切页没反应、很卡」。
+      await Promise.race([
+        Promise.resolve(def.init()),
+        new Promise((r) => setTimeout(() => r("timeout"), 10000)),
+      ]);
+    }
     window.scrollTo(0, 0);
   } catch (e) {
     view.className = "page-wrap";
@@ -92,11 +112,16 @@ document.addEventListener("click", (e) => {
   const a = e.target.closest("a[href], button[data-page]");
   if (!a) return;
   if (e.metaKey || e.ctrlKey || e.shiftKey || e.button === 1) return;
-  const name = a.dataset.page || pageFromPath(a.getAttribute("href") || "");
+  // 下载链接（blob:/data:）、外站链接、新窗口链接都不要当成站内路由，
+  // 否则会把 blob URL 塞进 history.pushState 直接报错（文件下载页就是这么崩的）。
+  if (a.hasAttribute("download") || a.target === "_blank") return;
+  const raw = a.getAttribute("href") || "";
+  if (raw && !raw.startsWith("/")) return;          // blob: / https: / mailto: / #
+  const name = a.dataset.page || pageFromPath(raw);
   if (!CC_PAGEDEFS[name]) return;
   e.preventDefault();
   document.body.classList.remove("drawer-open", "edge-open");
-  ccGo(name, a.getAttribute("href") || undefined);
+  ccGo(name, raw || undefined);
 });
 
 window.addEventListener("popstate", () => navigate(pageFromPath(location.pathname), false));

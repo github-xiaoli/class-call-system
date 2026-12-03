@@ -139,10 +139,20 @@ def cmd_roster_preview(ctx, payload) -> dict:
     rows = _parse_csv(str(payload.get("text") or ""))
     if not rows:
         raise ApiError("文件里没有读到数据")
+    has_header = bool(payload.get("has_header", True))
+    if has_header and len(rows) > 1:
+        head = rows[0]
+        body = rows[1:]
+        # 表头为空的话给个可读名字，避免下拉框里全是「（空）」
+        cols = [(str(h).strip() or "第%d列" % (i + 1)) for i, h in enumerate(head)]
+    else:
+        body = rows
+        cols = ["第%d列" % (i + 1) for i in range(len(rows[0]))]
     return {
-        "columns": rows[0][:12],
-        "rows": rows[:12],
-        "total_rows": len(rows),
+        "columns": cols[:12],
+        "rows": body[:12],
+        "total_rows": len(body),
+        "has_header": has_header,
     }
 
 
@@ -534,6 +544,60 @@ def cmd_fs_move(ctx, payload) -> dict:
     return {"path": FS.move(_need(payload, "path"), _need(payload, "dest"))}
 
 
+def cmd_fs_zip(ctx, payload) -> dict:
+    """把文件夹（或单个文件）打包成 zip，放在临时目录，返回路径让前端按块下载。
+    payload: {path}
+    """
+    import tempfile
+    import time as _time
+    import zipfile
+    from pathlib import Path
+
+    path = Path(_need(payload, "path"))
+    if not path.exists():
+        raise ApiError("路径不存在")
+    out_dir = Path(tempfile.gettempdir()) / "cc_zip"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    # 顺手清掉一天前的旧包，避免临时目录越长越大
+    try:
+        for old in out_dir.glob("*.zip"):
+            if _time.time() - old.stat().st_mtime > 86400:
+                old.unlink(missing_ok=True)
+    except Exception:  # noqa: BLE001
+        pass
+
+    base_name = (path.name or "打包") if path.is_dir() else path.stem
+    zip_name = "%s.zip" % base_name
+    out = out_dir / ("%s-%s" % (_time.strftime("%Y%m%d-%H%M%S"), zip_name))
+
+    count = 0
+    total = 0
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, compresslevel=5) as zf:
+        if path.is_file():
+            zf.write(path, path.name)
+            count, total = 1, path.stat().st_size
+        else:
+            for f in path.rglob("*"):
+                if not f.is_file():
+                    continue
+                try:
+                    zf.write(f, f.relative_to(path))
+                    count += 1
+                    total += f.stat().st_size
+                except (PermissionError, OSError):
+                    continue
+    if count == 0:
+        out.unlink(missing_ok=True)
+        raise ApiError("这个文件夹是空的")
+    return {
+        "path": str(out),
+        "name": zip_name,
+        "size": out.stat().st_size,
+        "count": count,
+        "raw_size": total,
+    }
+
+
 def cmd_fs_delete(ctx, payload) -> dict:
     FS.delete(_need(payload, "path"))
     return {"ok": True}
@@ -665,7 +729,14 @@ def cmd_fs_write(ctx, payload) -> dict:
     with _UPLOAD_LOCK:
         rec = _UPLOADS.get(key)
         if rec is None:
-            target = FS.child(directory, name)
+            if "/" in name or "\\" in name:
+                # 文件夹上传：name 里带相对路径（如 资料/图片/a.png），先把目录建出来
+                from pathlib import Path as _P
+
+                target = _P(directory) / name.replace("\\", "/")
+                target.parent.mkdir(parents=True, exist_ok=True)
+            else:
+                target = FS.child(directory, name)
             FS._writable(target)
             tmp = target.with_name(target.name + ".part")
             rec = {"tmp": tmp, "target": target, "written": 0}
@@ -910,6 +981,7 @@ COMMANDS = {
     "camera.selftest": cmd_camera_selftest,
     "fs.read": cmd_fs_read,
     "fs.write": cmd_fs_write,
+    "fs.zip": cmd_fs_zip,
     "auth.login": cmd_auth_login,
     "screen.size": cmd_screen_size,
     "screen.snapshot": cmd_screen_snapshot,

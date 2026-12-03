@@ -3,15 +3,23 @@
   const { $, api, toast, esc } = CC;
   let ccStatusTimer = null;
   const state = { roster: [], calls: [], selected: { number: "", name: "" }, teacher: "", digits: "" };
+  let docKeysBound = false;   // document 上的键盘监听只挂一次
 
   /* ---------------------------------------------------------------- 状态条 */
+  /** 元素可能已被界面移除，安全赋值，避免整页报错 */
+  function setText(id, v) {
+    const el = $(id);
+    if (el) el.textContent = v;
+  }
+
   async function loadStatus() {
     try {
       const s = await api("status");
-      $("call-count").textContent = s.call_count;
-      $("today-count").textContent = s.today_count;
-      $("roster-count").textContent = s.roster_count;
-      $("status-dot").className = "dot " + (s.lan_ips && s.lan_ips.length ? "ok" : "err");
+      setText("call-count", s.call_count);
+      setText("today-count", s.today_count);
+      setText("roster-count", s.roster_count);
+      const dot = $("status-dot");
+      if (dot) dot.className = "dot " + (s.lan_ips && s.lan_ips.length ? "ok" : "err");
       state.teacher = s.teacher || state.teacher;
       const chip = $("chip-name");
       // 和原版界面保持一致：本机就写「PIN」，校外写着「已连接」
@@ -51,6 +59,18 @@
       frag.appendChild(li);
     });
     ul.appendChild(frag);
+  }
+
+  /** 清空「这次输入」：大输入框、当前叫号、已选姓名一起归零 */
+  function resetDraft() {
+    state.digits = "";
+    state.selected = { number: "", name: "" };
+    const disp = $("num-display");
+    if (disp) disp.textContent = "";
+    const selN = $("sel-number");
+    if (selN) selN.textContent = "—";
+    const selM = $("sel-name");
+    if (selM) selM.textContent = "—";
   }
 
   function select(number, name) {
@@ -95,8 +115,9 @@
       banner.classList.remove("flash");
       void banner.offsetWidth;
       banner.classList.add("flash");
-      $("call-count").textContent = d.call_count;
-      $("today-count").textContent = d.today_count;
+      // 这两个计数已从界面移除，元素可能不存在，安全赋值
+      setText("call-count", d.call_count);
+      setText("today-count", d.today_count);
       toast("已叫号：" + d.name);
       loadCalls();
     } catch (e) {
@@ -197,10 +218,28 @@
     $("btn-save-teacher").addEventListener("click", saveTeacher);
     $("teacher-name").addEventListener("change", saveTeacher);
     $("btn-fullscreen").addEventListener("click", toggleFullscreen);
-    document.addEventListener("keydown", (e) => {
-      if (e.key === "Enter" && document.activeElement === document.body) doCall(false);
-      if (e.key === "F11") { e.preventDefault(); toggleFullscreen(); }
-    });
+    // 键盘输入：0-9 直接录入学号，退格删除，Esc/Delete 清空，回车叫号。
+    // 注意：bind() 每次进页面都会跑一遍，所以 document 上的监听只挂一次（docKeysBound），
+    // 否则按一个数字会被追加好几次。
+    if (!docKeysBound) {
+      docKeysBound = true;
+      document.addEventListener("keydown", (e) => {
+        const el = document.activeElement;
+        const tag = (el && el.tagName) || "";
+        const inField = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || (el && el.isContentEditable);
+        if (inField) {
+          // 在输入框里打字时只接管 F11，其它交给输入框自己
+          if (e.key === "F11") { e.preventDefault(); toggleFullscreen(); }
+          return;
+        }
+        if (e.ctrlKey || e.altKey || e.metaKey) return;   // 别抢 Ctrl+C 之类的快捷键
+        if (/^[0-9]$/.test(e.key)) { pressKey(e.key); e.preventDefault(); return; }
+        if (e.key === "Backspace") { pressKey("back"); e.preventDefault(); return; }
+        if (e.key === "Delete" || e.key === "Escape") { pressKey("clear"); e.preventDefault(); return; }
+        if (e.key === "Enter" || e.key === "NumpadEnter") { doCall(false); e.preventDefault(); return; }
+        if (e.key === "F11") { e.preventDefault(); toggleFullscreen(); }
+      });
+    }
     document.querySelectorAll(".numpad button").forEach((b) => b.setAttribute("type", "button"));
   }
 
@@ -219,7 +258,15 @@
   }
 
   registerPage("index", {
-  async init() { await init(); },
-  destroy() { if (ccStatusTimer) { clearInterval(ccStatusTimer); ccStatusTimer = null; } },
+  async init() {
+    // 进来时也复位一次：DOM 是新渲染的，变量必须跟着归零，
+    // 否则会出现「输入框空的、变量里还留着上次的学号」，一点叫号就误叫。
+    resetDraft();
+    await init();
+  },
+  destroy() {
+    if (ccStatusTimer) { clearInterval(ccStatusTimer); ccStatusTimer = null; }
+    resetDraft();
+  },
 });
 })();

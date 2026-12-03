@@ -33,7 +33,7 @@ body {
   box-shadow: var(--shadow);
   position: sticky;
   top: 0;
-  z-index: 20;
+  z-index: 60;   /* 要高于 .modal-mask(z-index:50)，否则连接框弹出时左上角按钮点不到 */
   flex-wrap: wrap;
 }
 .brand { font-size: 20px; font-weight: 700; letter-spacing: .5px; }
@@ -835,4 +835,17 @@ body.remote-mode .local-only { display: none !important; }
 }
 @keyframes ccDots { 0% { content: ""; } 25% { content: "·"; } 50% { content: "··"; } 75% { content: "···"; } }
 
-.cc-conn-pct { font: 600 13px/1 "Microsoft YaHei", system-ui; color: #3b6bff; margin-top: -12px; }
+.cc-conn-pct { font: 600 15px/1 "Microsoft YaHei", system-ui; color: #3b6bff;
+  margin: 14px 0 16px; letter-spacing: .5px; }
+
+/* v3 · 连接对话框：添加设备表单 / 设备操作按钮 */
+.cc-field { margin-bottom: 12px; }
+.cc-field label { display: block; font-size: 12.5px; color: #7b869c; margin-bottom: 4px; }
+.cc-field input { width: 100%; }
+.modal-head h3 { margin: 0; }
+.cc-dev-ops { display: flex; gap: 8px; align-items: center; }
+.cc-dev-main { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+
+.cc-dlg-close { width: 30px; height: 30px; border: 0; border-radius: 8px; background: #eef1f7;
+  color: #55627a; font-size: 18px; line-height: 1; cursor: pointer; }
+.cc-dlg-close:hover { background: #e2e7f2; }

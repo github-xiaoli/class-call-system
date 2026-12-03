@@ -42,6 +42,8 @@ const P2P = (() => {
   function iceUrl() {
     let base = (window.CC_SIGNAL || "").trim().replace(/\/+$/, "");
     if (!base) base = "wss://signal.xhzx.qzz.io";
+    // fetch 只支持 http(s)：之前这里返回 wss://，每次连接都先失败一次再兜底，白等一截
+    base = base.replace(/^wss:\/\//i, "https://").replace(/^ws:\/\//i, "http://");
     return base.replace(/\/ws$/, "") + "/ice";
   }
 
@@ -76,8 +78,8 @@ const P2P = (() => {
       mask.className = "cc-conn-mask";
       mask.innerHTML =
         '<div class="cc-conn-card">' +
-        '<div class="cc-conn-title">正在建立加密连接<span class="cc-conn-dots"></span></div>' +
-        '<div class="cc-conn-sub" id="cc-conn-sub">' + (text || "正在打洞，请稍候") + "</div>" +
+        '<div class="cc-conn-title">正在建立加密连接</div>' +
+        '<div class="cc-conn-sub" id="cc-conn-sub"></div>' +
         '<div class="cc-conn-pct" id="cc-conn-pct">0%</div>' +
         '<div class="cc-rocket-track">' +
         '<div class="cc-rocket-fill" id="cc-rocket-fill"></div>' +
@@ -87,11 +89,50 @@ const P2P = (() => {
       document.body.appendChild(mask);
       this.el = mask;
       this.pct = 8;
+      this.slow = false;
+      this.t0 = Date.now();
       this.paint();
-      // 慢慢爬升到 90%，真连上再跳到 100%
+      // 慢慢爬升到 90%，真连上再跳到 100%；顺便按耗时给用户提示
+      this.watch = setInterval(() => {
+        // 已经连上就立刻收掉遮罩，不再等 done()
+        if (S.dc && S.dc.readyState === "open") {
+          connUI.done("加密通道已建立");
+        }
+      }, 500);
       this.timer = setInterval(() => {
         if (this.pct < 90) { this.pct = Math.min(90, this.pct + Math.random() * 7 + 2); this.paint(); }
+        const sec = (Date.now() - this.t0) / 1000;
+        if (sec > 40 && !this.slow) {
+          this.slow = true;
+          this.setFailed();
+        } else if (sec > 18 && !this.slow) {
+          this.setText("网络打洞较慢，继续尝试中…（同一 WiFi 下用局域网地址会快很多）");
+        }
       }, 420);
+    },
+    setFailed() {
+      const sub = document.getElementById("cc-conn-sub");
+      if (sub) {
+        sub.innerHTML = "打洞没有成功：可能是运营商/路由器限制。<br>"
+          + "建议：① 手机改用热点或换网络；② 同一 WiFi 下直接开 "
+          + "<b>http://192.168.1.19:8848/</b>（更快更稳）";
+        sub.style.color = "#b3261e";
+      }
+      const card = this.el && this.el.querySelector(".cc-conn-card");
+      if (card && !document.getElementById("cc-conn-retry")) {
+        const btn = document.createElement("button");
+        btn.id = "cc-conn-retry";
+        btn.className = "btn primary";
+        btn.style.cssText = "margin-top:12px;width:100%";
+        btn.textContent = "重新连接";
+        btn.onclick = () => {
+          this.hide();
+          const room = S.hostname || savedRoom();
+          const pin = S.pin || savedPin();
+          connect(room, pin, S.mode).catch(() => {});
+        };
+        card.appendChild(btn);
+      }
     },
     setText(text) {
       const el = document.getElementById("cc-conn-sub");
@@ -107,6 +148,7 @@ const P2P = (() => {
       if (pctEl) pctEl.textContent = v + "%";
     },
     done(text) {
+      clearInterval(this.watch);
       if (!this.el) return;
       this.pct = 100;
       this.paint();
@@ -118,12 +160,17 @@ const P2P = (() => {
     },
     hide() {
       clearInterval(this.timer);
+      clearInterval(this.watch);
       if (this.el) { try { this.el.remove(); } catch (e) { /* ignore */ } }
       this.el = null;
     },
   };
 
   function emit() {
+    // 兜底：连接成功但遮罩还挂着的情况（含重试后成功），这里统一收掉
+    if (connUI.el && S.dc && S.dc.readyState === "open") {
+      connUI.done("加密通道已建立");
+    }
     S.stateCbs.forEach((cb) => { try { cb(status()); } catch (e) { /* ignore */ } });
   }
 
@@ -139,14 +186,37 @@ const P2P = (() => {
     };
   }
 
+  const ICE_CACHE_KEY = "cc_ice_servers";
+  let icePromise = null;
+
+  /** ICE 配置：进程内缓存 + 会话缓存，之后每次连接都不再等这个请求 */
   async function fetchIce() {
+    try {
+      const cached = sessionStorage.getItem(ICE_CACHE_KEY);
+      if (cached) {
+        const d = JSON.parse(cached);
+        if (d && Array.isArray(d.servers) && d.ts && Date.now() - d.ts < 30 * 60 * 1000) {
+          return d.servers;
+        }
+      }
+    } catch (e) { /* 忽略 */ }
     try {
       const r = await fetch(iceUrl(), { cache: "no-store" });
       const d = await r.json();
-      return d.iceServers || [];
+      const servers = d.iceServers || [];
+      try {
+        sessionStorage.setItem(ICE_CACHE_KEY, JSON.stringify({ ts: Date.now(), servers: servers }));
+      } catch (e) { /* 忽略 */ }
+      return servers;
     } catch (e) {
-      return [{ urls: ["stun:stun.l.google.com:19302"] }];
+      return [{ urls: ["stun:stun.cloudflare.com:3478"] }];
     }
+  }
+
+  /** 提前把 ICE 配置拉好，用户点连接时就不用等 */
+  function warmIce() {
+    if (!icePromise) icePromise = fetchIce().catch(() => []);
+    return icePromise;
   }
 
   function waitVideo(timeout) {
@@ -184,7 +254,7 @@ const P2P = (() => {
       if (S.dc && S.dc.readyState === "open") return status();
     }
     reset(true);                   // 上一次失败的连接必须先清干净
-    connUI.show(S.mode === "camera" ? "正在建立加密通道（画面与声音）" : "正在与教室电脑打洞");
+    connUI.show("");   // 副标题留空，只在慢/失败时提示
     S.hostname = String(hostname || "").trim().toLowerCase().slice(0, 24);
     S.pin = String(pin || "").replace(/\D/g, "");
     if (!/^[a-z0-9][a-z0-9-]{2,22}[a-z0-9]$/.test(S.hostname)) {
@@ -197,6 +267,7 @@ const P2P = (() => {
     S.connecting = true;
     S.lastError = "";
     S.authorized = false;
+    const t0 = Date.now();
     emit();
 
     try {
@@ -258,13 +329,23 @@ const P2P = (() => {
         };
       });
 
+      const tSignal = Date.now();
       // 等数据通道打开并完成 PIN
       await waitChannel(20000);
+      const tChannel = Date.now();
       await rpc("auth.login", { pin: S.pin })
         .then(() => { S.authorized = true; })
         .catch((e) => { S.lastError = e.message || "PIN 不正确"; throw e; });
+      const tAuth = Date.now();
       S.connecting = false;
       emit();
+      S.timing = {
+        signal: tSignal - t0,
+        channel: tChannel - tSignal,
+        auth: tAuth - tChannel,
+        total: tAuth - t0,
+      };
+      console.log("[p2p] 连接耗时(ms)", S.timing);
       return status();
     } catch (e) {
       S.connecting = false;
@@ -286,7 +367,7 @@ const P2P = (() => {
           clearInterval(tick);
           reject(new Error(S.lastError || "P2P 通道没有建立（网络打洞失败，换手机热点再试）"));
         }
-      }, 200);
+      }, 100);
     });
   }
 

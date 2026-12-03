@@ -60,17 +60,51 @@
   }
 
   /* ------------------------------------------------------------------ CSV */
+  /** 读 CSV 文本：中文 Windows 上 Excel 导出的是 GBK/GB18030，
+   *  直接用 file.text()（按 UTF-8 解）就会变乱码。这里自动识别编码。 */
+  async function readCsvText(file) {
+    const buf = new Uint8Array(await file.arrayBuffer());
+    if (buf.length >= 3 && buf[0] === 0xEF && buf[1] === 0xBB && buf[2] === 0xBF) {
+      return new TextDecoder("utf-8").decode(buf);
+    }
+    if (buf.length >= 2 && buf[0] === 0xFF && buf[1] === 0xFE) {
+      return new TextDecoder("utf-16le").decode(buf);
+    }
+    if (buf.length >= 2 && buf[0] === 0xFE && buf[1] === 0xFF) {
+      return new TextDecoder("utf-16be").decode(buf);
+    }
+    try {
+      return new TextDecoder("utf-8", { fatal: true }).decode(buf);
+    } catch (e) {
+      try { return new TextDecoder("gb18030").decode(buf); } catch (e2) { /* 忽略 */ }
+      return new TextDecoder("utf-8").decode(buf);
+    }
+  }
+
+  /** 清掉待导入的 CSV（文本 + 预览面板 + 文件框） */
+  function resetCsvDraft() {
+    csvText = "";
+    const panel = $("csv-panel");
+    if (panel) panel.classList.add("hidden");
+    const file = $("csv-file");
+    if (file) file.value = "";
+    const sum = $("csv-summary");
+    if (sum) sum.textContent = "";
+  }
+
+  /** 猜首行是不是表头：出现「学号/姓名/序号」之类字样才算，否则默认不跳过，
+   *  免得像「1,陈瑾萱」这种第一行就是学生数据的文件把第一个学生吃掉。 */
+  function guessHasHeader(text) {
+    const first = String(text || "").split(/\r?\n/)[0] || "";
+    return /学号|姓名|名字|序号|编号|班级|座号|name|number|id/i.test(first);
+  }
+
   async function pickFile(file) {
     if (!file) return;
-    csvText = await file.text();
-    try {
-      const p = await api("roster.preview", { text: csvText, has_header: $("csv-has-header").checked });
-      fillColumns(p.columns || []);
-      renderPreview(p);
-      $("csv-summary").textContent = "读取到 " + p.total_rows + " 行";
-      $("csv-panel").classList.remove("hidden");
-      toast("请确认学号列和姓名列");
-    } catch (e) { toast("读取失败：" + e.message); }
+    csvText = await readCsvText(file);
+    const cb = $("csv-has-header");
+    if (cb) cb.checked = guessHasHeader(csvText);   // 自动判断，用户仍可手动改
+    await refreshPreview();
   }
 
   function fillColumns(cols) {
@@ -85,6 +119,22 @@
       });
       if (cols.length > idx) sel.value = String(idx);
     });
+  }
+
+  /** 用当前文件重新算一次预览（勾选表头时也走这里） */
+  async function refreshPreview() {
+    if (!csvText) return;
+    try {
+      const p = await api("roster.preview", {
+        text: csvText,
+        has_header: $("csv-has-header").checked,
+      });
+      fillColumns(p.columns || []);
+      renderPreview(p);
+      $("csv-summary").textContent = "读取到 " + p.total_rows + " 行"
+        + ($("csv-has-header").checked ? "（已跳过表头）" : "（首行按数据导入）");
+      $("csv-panel").classList.remove("hidden");
+    } catch (e) { toast(e.message); }
   }
 
   function renderPreview(p) {
@@ -133,6 +183,7 @@
     $("btn-add").addEventListener("click", add);
     $("add-name").addEventListener("keydown", (e) => { if (e.key === "Enter") add(); });
     $("btn-import").addEventListener("click", () => $("csv-file").click());
+    $("csv-has-header").addEventListener("change", refreshPreview);
     $("csv-file").addEventListener("change", (e) => pickFile(e.target.files[0]));
     $("btn-csv-import").addEventListener("click", doImport);
     $("btn-csv-cancel").addEventListener("click", () => {
@@ -144,9 +195,13 @@
 
   registerPage("roster", {
   async init() {
+    resetCsvDraft();       // 每次进来都从「没有待导入文件」开始
     bind();
     try { await load(); } catch (e) { toast(e.message); }
     CC.fillDrawer();
+  },
+  destroy() {
+    resetCsvDraft();
   },
 });
 })();

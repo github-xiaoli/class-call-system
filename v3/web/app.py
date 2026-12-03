@@ -266,7 +266,8 @@ def create_app() -> Flask:
                 yield chunk
 
         resp = Response(_gen(), mimetype="application/octet-stream")
-        name = os.path.basename(path)
+        # 前端可以指定下载名（打包下载时 zip 落在临时目录，名字带时间戳前缀，不适合给用户看）
+        name = request.args.get("name") or os.path.basename(path)
         from urllib.parse import quote
 
         resp.headers["Content-Disposition"] = "attachment; filename*=UTF-8''%s" % quote(name)

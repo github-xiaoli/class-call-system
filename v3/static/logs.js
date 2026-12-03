@@ -1,6 +1,11 @@
 /* 运行日志 */
 (() => {
-  const { $, api, toast, esc } = CC;
+  const { $, api, toast } = CC;
+  const esc = CC.esc || function (v) {
+    return String(v == null ? "" : v).replace(/[&<>"']/g, (c) => ({
+      "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+    }[c]));
+  };
 
   async function load() {
     try {
@@ -22,8 +27,10 @@
 
   registerPage("logs", {
   async init() {
-    $("btn-refresh").addEventListener("click", load);
-    $("btn-clear").addEventListener("click", async () => {
+    const refresh = $("btn-refresh");
+    if (refresh) refresh.addEventListener("click", load);
+    const clear = $("btn-clear");
+    if (clear) clear.addEventListener("click", async () => {
       if (!confirm("确定清空日志吗？")) return;
       try { await api("logs.clear"); load(); } catch (e) { toast(e.message); }
     });
