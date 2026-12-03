@@ -288,8 +288,9 @@ def main() -> int:
         try:
             s.settimeout(1.0)
             s.connect(("127.0.0.1", port))
-            print("端口 %d 已经在运行了，直接打开浏览器。" % port)
-            webbrowser.open("http://127.0.0.1:%d/" % port)
+            # 已经有一个实例在跑了：不再自动弹浏览器，只提示一下
+            print("端口 %d 已经在运行了（本程序已启动）。" % port)
+            print("需要打开界面请用托盘菜单「打开网页」，或直接访问 http://127.0.0.1:%d/" % port)
             return 0
         except OSError:
             print("端口 %d 被别的程序占用了，请在 data/config.json 里改一个端口。" % port)
@@ -297,10 +298,7 @@ def main() -> int:
         finally:
             s.close()
 
-    threading.Thread(
-        target=lambda: (time.sleep(1.6), webbrowser.open("http://127.0.0.1:%d/" % port)),
-        daemon=True,
-    ).start()
+    # 启动时不再自动打开浏览器（用户要求）；托盘菜单和设置页里都能打开
     return _supervise()
 
 

@@ -102,10 +102,60 @@ def _center_pos(w: int, h: int) -> tuple[int, int]:
     return left + (right - left - w) // 2, top + (bottom - top - h) // 2
 
 
+def _dpi_scale() -> float:
+    """实际缩放比例（125% 屏 = 1.25）。0 号显示器取不到就按 1.0。"""
+    try:
+        import ctypes
+
+        dc = ctypes.windll.user32.GetDC(0)
+        dpi = ctypes.windll.gdi32.GetDeviceCaps(dc, 88)   # LOGPIXELSX
+        ctypes.windll.user32.ReleaseDC(0, dc)
+        if dpi:
+            return max(1.0, min(3.0, dpi / 96.0))
+    except Exception:  # noqa: BLE001
+        pass
+    return 1.0
+
+
+def _make_dpi_aware() -> None:
+    """让窗口按物理像素布局。
+    不做这一步时，系统会把整个窗口按 125%/150% 反缩放，鼠标划过、重绘时
+    内容会跟着抖动/错位（弹窗"错位"就是这么来的）。
+    """
+    try:
+        import ctypes
+
+        try:
+            ctypes.windll.shcore.SetProcessDpiAwareness(2)   # PER_MONITOR_DPI_AWARE
+        except Exception:  # noqa: BLE001
+            ctypes.windll.user32.SetProcessDPIAware()
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def _corner_pos(w: int, h: int, margin: int = 24) -> tuple[int, int]:
-    right = win32api.GetSystemMetrics(0)
-    bottom = win32api.GetSystemMetrics(1)
-    return right - w - margin, bottom - h - margin - 48
+    """右下角位置，按「工作区」算（排除任务栏），避免弹窗压到任务栏或悬空错位。"""
+    left, top, right, bottom = 0, 0, win32api.GetSystemMetrics(0), win32api.GetSystemMetrics(1)
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        class _RECT(ctypes.Structure):
+            _fields_ = [
+                ("left", wintypes.LONG),
+                ("top", wintypes.LONG),
+                ("right", wintypes.LONG),
+                ("bottom", wintypes.LONG),
+            ]
+
+        r = _RECT()
+        if ctypes.windll.user32.SystemParametersInfoW(0x0030, 0, ctypes.byref(r), 0):  # SPI_GETWORKAREA
+            left, top, right, bottom = r.left, r.top, r.right, r.bottom
+    except Exception:  # noqa: BLE001
+        pass
+    x = right - w - margin
+    y = bottom - h - margin
+    return max(left, x), max(top, y)
 
 
 def _ensure_ico(data_dir: str) -> str:
@@ -317,20 +367,28 @@ class CardPopup:
         self.fonts: dict = {}
 
     # ---- 主线程
-    def show(self, data: dict):
+    def show(self, data: dict, stay_ms: int | None = None):
+        """stay_ms 传 0 表示「不自动关」，由外部控制（叫号弹窗跟着语音走）。"""
+        stay = self.STAY_MS if stay_ms is None else stay_ms
         self.data = data or {}
         if self.hwnd and win32gui.IsWindow(self.hwnd):
             win32gui.InvalidateRect(self.hwnd, None, True)
-            _set_timer(self.hwnd, self.STAY_MS)
+            if stay > 0:
+                _set_timer(self.hwnd, stay)
+            else:
+                _kill_timer(self.hwnd)      # 0 = 不自动关，别去设 0 毫秒定时器
             return
         hinst = win32api.GetModuleHandle(None)
+        # 按屏幕缩放放大窗口（内容在 paint 里整体缩放）
+        s = _dpi_scale()
+        w, h = int(self.W * s), int(self.H * s)
         if self.CORNER == "br":
-            x, y = _corner_pos(self.W, self.H)
+            x, y = _corner_pos(w, h)
         else:
-            x, y = win32api.GetSystemMetrics(0) - self.W - 24, 24
+            x, y = win32api.GetSystemMetrics(0) - w - 24, 24
         ex = win32con.WS_EX_TOPMOST | win32con.WS_EX_TOOLWINDOW | win32con.WS_EX_NOACTIVATE
         self.hwnd = win32gui.CreateWindowEx(
-            ex, self.CLS, APP_TITLE, win32con.WS_POPUP, x, y, self.W, self.H, 0, 0, hinst, None,
+            ex, self.CLS, APP_TITLE, win32con.WS_POPUP, x, y, w, h, 0, 0, hinst, None,
         )
         self.fonts = {
             "num": _make_font(46, 700),
@@ -339,8 +397,8 @@ class CardPopup:
             "tag": _make_font(16),
         }
         win32gui.ShowWindow(self.hwnd, win32con.SW_SHOWNOACTIVATE)
-        if self.STAY_MS:
-            _set_timer(self.hwnd, self.STAY_MS)
+        if stay:
+            _set_timer(self.hwnd, stay)
 
     def close(self):
         if self.hwnd and win32gui.IsWindow(self.hwnd):
@@ -350,9 +408,33 @@ class CardPopup:
 
     # ---- 绘制
     def paint(self, hdc):
-        _fill(hdc, (0, 0, self.W, self.H), WHITE)
-        _fill(hdc, (0, 0, self.W, 4), BLUE)
-        self.paint_body(hdc)
+        """先按逻辑尺寸 (W×H) 画到内存位图，再整体缩放贴到窗口。
+        这样 paint_body 里写的绝对坐标不用改，也不会因为 DPI 缩放
+        导致文字/图标跟窗口对不上（之前就是窗口被系统缩放成 0.8，内容溢出错位）。
+        """
+        try:
+            rect = win32gui.GetClientRect(self.hwnd)
+            win_w, win_h = rect[2], rect[3]
+        except Exception:  # noqa: BLE001
+            win_w, win_h = self.W, self.H
+        if win_w <= 0 or win_h <= 0 or (win_w == self.W and win_h == self.H):
+            _fill(hdc, (0, 0, self.W, self.H), WHITE)
+            _fill(hdc, (0, 0, self.W, 4), BLUE)
+            self.paint_body(hdc)
+            return
+        mem = win32gui.CreateCompatibleDC(hdc)
+        bmp = win32gui.CreateCompatibleBitmap(hdc, self.W, self.H)
+        old = win32gui.SelectObject(mem, bmp)
+        try:
+            _fill(mem, (0, 0, self.W, self.H), WHITE)
+            _fill(mem, (0, 0, self.W, 4), BLUE)
+            self.paint_body(mem)
+            win32gui.SetStretchBltMode(hdc, win32con.HALFTONE)
+            win32gui.StretchBlt(hdc, 0, 0, win_w, win_h, mem, 0, 0, self.W, self.H, win32con.SRCCOPY)
+        finally:
+            win32gui.SelectObject(mem, old)
+            win32gui.DeleteObject(bmp)
+            win32gui.DeleteDC(mem)
 
     def paint_body(self, hdc):
         raise NotImplementedError
@@ -686,6 +768,15 @@ class DesktopUI:
         # 连续叫号：排队显示，等上一位的语音播完、弹窗收起，再显示下一位
         self._call_queue: list[dict] = []
         self._call_active: dict | None = None
+        self._call_pending_since = 0
+        # 把语音进度接到界面线程：念到哪条，弹窗就切到哪条
+        try:
+            from .tts import SPEAKER
+
+            SPEAKER.on_start = lambda text: self._q.put(("call_speech", text))
+            SPEAKER.on_idle = lambda: self._q.put(("call_idle", None))
+        except Exception:  # noqa: BLE001  没语音模块就不接，弹窗走兜底显示
+            pass
 
     # ---------------------------------------------------------------- 对外
     def records(self):
@@ -784,6 +875,7 @@ class DesktopUI:
                 time.sleep(0.5)
             return
         self._running = True
+        _make_dpi_aware()      # 必须在建窗口之前，否则系统会把窗口反向缩放导致内容错位
         self._register_classes()
         self._create_tray()
         last_tick = time.time()
@@ -828,10 +920,14 @@ class DesktopUI:
 
     def _handle(self, kind: str, val):
         if kind == "call":
-            # 不直接 show()：连号时会立刻把上一位顶掉。
-            # 先入队，等上一位的语音播完 + 弹窗收起，再由 _maybe_show_next_call() 显示。
+            # 入队即可，真正的显示交给「语音开始念这条」那一刻（_handle("call_speech")），
+            # 这样屏幕上的学号和正在念的名字永远对得上。
             self._call_queue.append(val or {})
-            self._maybe_show_next_call()
+            self._call_pending_since = time.time()
+        elif kind == "call_speech":
+            self._on_call_speech(val or "")
+        elif kind == "call_idle":
+            self._on_call_idle()
         elif kind == "message":
             if self._msg is None:
                 self._msg = MessagePopup(self)
@@ -902,48 +998,52 @@ class DesktopUI:
             self._running = False
 
     def _tick(self):
-        """每秒刷新面板标题（错误次数、主机名等），顺带调度排队的叫号弹窗。"""
+        """每秒刷新面板标题（错误次数、主机名等），顺带补偿语音钩子没触发的情况。"""
         if self._panel and self._panel.hwnd and win32gui.IsWindow(self._panel.hwnd):
             win32gui.InvalidateRect(self._panel.hwnd, (0, 360, PanelWindow.W, 400), True)
-        # 上一条的弹窗已经收起（计时到期 / 被点掉）→ 清掉标记，看看队列里还有没有下一位
+        # 弹窗被点掉/计时到期关掉了 → 清掉「当前显示」标记
         if self._call_active is not None:
             alive = self._call is not None and getattr(self._call, "hwnd", None) \
                 and win32gui.IsWindow(self._call.hwnd)
             if not alive:
                 self._call_active = None
-                self._call_wait_since = time.time() if self._call_queue else 0
-        # 队列里还有人在等：这一条要等上一位念完才显示
-        if self._call_active is None and self._call_queue and not getattr(self, "_call_wait_since", 0):
-            self._call_wait_since = time.time()
-        self._maybe_show_next_call(first_ok=False)
+        # 兜底：队列里有人等，但 2 秒内没等到语音开始（例如语音被关掉/出错），
+        # 就直接把这一条显示出来，避免弹窗永远不出现。
+        if self._call_queue and self._call_active is None:
+            pending = getattr(self, "_call_pending_since", 0) or 0
+            if pending and time.time() - pending > 2.0:
+                self._show_next_call()
 
-    # -------- 叫号排队
-    def _maybe_show_next_call(self, first_ok: bool = True):
-        """显示下一位的前提：
-        - 当前没有正在显示的叫号；
-        - 上一位的语音已经播完（第一条不用等，叫号当下就该弹出来）；
-        - 实在等太久（>15 秒）也不再等，避免语音卡住导致弹窗永远不出来。
-        """
-        if self._call_active is not None or not self._call_queue:
+    # -------- 叫号排队（跟着语音走）
+    def _show_next_call(self):
+        if not self._call_queue:
             return
-        busy = False
-        try:
-            from .tts import SPEAKER
-
-            busy = bool(SPEAKER.busy)
-        except Exception:  # noqa: BLE001  取不到就当成空闲
-            busy = False
-        if busy and not first_ok:
-            waited = time.time() - getattr(self, "_call_wait_since", 0) if getattr(self, "_call_wait_since", 0) else 0
-            if waited < 15:
-                return
         rec = self._call_queue.pop(0)
         self._call_active = rec
-        self._call_shown = getattr(self, "_call_shown", 0) + 1
-        self._call_wait_since = 0
+        self._call_pending_since = 0
         if self._call is None:
             self._call = CallPopup(self)
-        self._call.show(rec or {})
+        # stay_ms=0：不自动关，等语音念完由 _on_call_idle() 关
+        self._call.show(rec or {}, stay_ms=0)
+        print("[弹窗] %s 显示 %s %s" % (time.strftime("%H:%M:%S"), rec.get("number"), rec.get("name")), flush=True)
+
+    def _on_call_speech(self, text: str):
+        """语音开始念某条 → 屏幕立刻切到同一条（这就是「窗口和语音同步」）。"""
+        if not self._call_queue:
+            return                      # 这条语音是消息/其它，不动叫号弹窗
+        head = self._call_queue[0]
+        phrase = str((head or {}).get("phrase") or "")
+        if text.strip() != phrase.strip():
+            return                      # 不是队首这条的语音，别乱切
+        self._show_next_call()
+
+    def _on_call_idle(self):
+        """语音队列念完了：叫号弹窗再留 4 秒就关掉。"""
+        if self._call_active is None:
+            return
+        if self._call is not None and getattr(self._call, "hwnd", None) \
+                and win32gui.IsWindow(self._call.hwnd):
+            _set_timer(self._call.hwnd, 4000)
 
     # -------- 托盘
     def _create_tray(self):

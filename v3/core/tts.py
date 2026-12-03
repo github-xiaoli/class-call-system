@@ -16,6 +16,7 @@ import os
 import queue
 import subprocess
 import threading
+import time
 from pathlib import Path
 
 from .config import DATA_DIR, CONFIG
@@ -155,6 +156,9 @@ class Speaker:
         self._thread: threading.Thread | None = None
         self._lock = threading.Lock()
         self._busy = False
+        # 对外钩子：开始念一段文字时通知（界面靠它让弹窗和语音同步）
+        self.on_start = None    # callable(text)
+        self.on_idle = None     # callable()，队列念完时触发
 
     def _ensure(self) -> None:
         with self._lock:
@@ -170,6 +174,7 @@ class Speaker:
                 return
             text, cfg, prompt = job
             self._busy = True
+            notified = False
             try:
                 if prompt:
                     self._prompt_sound(cfg)
@@ -177,12 +182,31 @@ class Speaker:
                     set_system_volume(int(cfg.get("volume", 100)))
                 times = max(1, min(10, int(cfg.get("play_count", 1))))
                 for _ in range(times):
-                    self._say_once(text, cfg)
+                    # 只有真正开始放音时才通知界面，避免「合成还要 2 秒、弹窗已经跳了」
+                    self._say_once(text, cfg, notify=not notified)
+                    notified = True
+                    if self.on_idle is None:
+                        pass
             except Exception:  # noqa: BLE001
                 pass
             finally:
                 self._busy = False
                 self._q.task_done()
+                print("[语音] %s 念完：%s" % (time.strftime("%H:%M:%S"), text), flush=True)
+                # 队列真的空了才通知「念完了」，中间还有下一条就先别关弹窗
+                if self._q.empty() and self.on_idle:
+                    try:
+                        self.on_idle()
+                    except Exception:  # noqa: BLE001
+                        pass
+
+    def _notify_start(self, text: str) -> None:
+        print("[语音] %s 开始念：%s" % (time.strftime("%H:%M:%S"), text), flush=True)
+        if self.on_start:
+            try:
+                self.on_start(text)
+            except Exception:  # noqa: BLE001
+                pass
 
     def _prompt_sound(self, cfg: dict) -> None:
         kind = cfg.get("prompt_sound", "beep")
@@ -196,17 +220,24 @@ class Speaker:
                     return
         beep()
 
-    def _say_once(self, text: str, cfg: dict) -> None:
+    def _say_once(self, text: str, cfg: dict, notify: bool = True) -> None:
         engine = cfg.get("tts_engine", "auto")
         voice = cfg.get("tts_voice") or "zh-CN-XiaoxiaoNeural"
         rate = int(cfg.get("tts_rate", 0))
         if engine in ("auto", "edge"):
-            mp3 = _edge_tts(text, voice, rate)
-            if mp3 and play_file(mp3):
-                return
+            mp3 = _edge_tts(text, voice, rate)      # 合成（可能要 1~3 秒）
+            if mp3:
+                if notify:
+                    self._notify_start(text)        # 播放前一刻通知界面，弹窗和声音同时开始
+                if play_file(mp3):
+                    return
             if engine == "edge":
+                if notify:
+                    self._notify_start(text)
                 _sapi_speak(text)
                 return
+        if notify:
+            self._notify_start(text)
         _sapi_speak(text)
 
     # ----------------------------------------------------------------- API

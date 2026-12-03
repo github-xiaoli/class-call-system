@@ -119,6 +119,11 @@
       setText("call-count", d.call_count);
       setText("today-count", d.today_count);
       toast("已叫号：" + d.name);
+      // 叫完一位就把「这次输入」整组清掉：学号 + 备注 + 当前叫号显示，
+      // 否则下一位会把上一位的备注一起带出去。
+      resetDraft();
+      const noteEl = $("note");
+      if (noteEl) noteEl.value = "";
       loadCalls();
     } catch (e) {
       if (e.code === "duplicate" && !force) {
@@ -134,13 +139,23 @@
   }
 
   async function sendMessage() {
-    const text = ($("msg-text").value || "").trim();
+    const box = $("msg-text");
+    const btn = $("btn-send-msg");
+    const text = (box.value || "").trim();
     if (!text) { toast("请输入消息内容"); return; }
+    // 先清空再发：手机上 RPC 偶尔回得慢，等回复再清会有「发了但框里还留着」的错觉，
+    // 用户再点一次就报错。失败了再把内容放回去。
+    box.value = "";
+    if (btn) btn.disabled = true;
     try {
       await api("message.send", { text: text, teacher: state.teacher });
-      $("msg-text").value = "";
       toast("消息已发送，电脑端将语音读出");
-    } catch (e) { toast("发送失败：" + e.message); }
+    } catch (e) {
+      box.value = text;
+      toast("发送失败：" + e.message);
+    } finally {
+      if (btn) btn.disabled = false;
+    }
   }
 
   /* ------------------------------------------------------------------ 记录 */
