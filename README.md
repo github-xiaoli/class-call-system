@@ -22,7 +22,7 @@
 
 - **安装版（推荐）**：[Releases](https://github.com/github-xiaoli/class-call-system/releases/latest) 里下载
   `ClassCaller-Setup-v2.0.30.exe`（约 60 MB），双击运行。安装向导 5 步：
-  欢迎 → 许可协议（GNU GPL v3 中文全文）→ 安装位置（默认 `C:\Program Files\班级叫号器`）→ 安装 → 完成。
+  欢迎 → 安装位置（默认 `C:\Program Files\班级叫号器`）→ 安装 → 完成。
   装完桌面和开始菜单都有快捷方式，之后可在「控制面板 → 卸载程序」里卸载（卸载时可选保留 `data` 数据）。
 - **图文说明书**：同一 release 里的 `ClassCaller-Manual-v2.0.30.pdf`，仓库内也有
   [`使用说明-图文版.pdf`](使用说明-图文版.pdf) / [`.html`](使用说明-图文版.html)，纯文本版见 [`使用说明.txt`](使用说明.txt)。
@@ -57,13 +57,9 @@
 
 ## 许可证
 
-本项目以 **GNU 通用公共许可证第 3 版，或（由你选择）任何更高版本（GPL-3.0-or-later）** 发布。
+本项目以 **MIT 许可证** 发布（Copyright (c) 2026 github-xiaoli）。
+可自由使用、修改、再分发、商用，只需保留版权与许可声明。
 
-- 你可以自由使用、修改、再分发，但分发时需保留同样的许可并提供源代码。
-- 许可证全文见仓库根目录 [`LICENSE`](LICENSE)（自由软件基金会发布的官方原文，未做任何修改）。
-- 版权与「或任何更高版本」声明见 [`NOTICE`](NOTICE)；SPDX 标识：`GPL-3.0-or-later`。
-- 许可证官方地址：<https://www.gnu.org/licenses/gpl-3.0.html>
-- Copyright (C) 2026 xiaoli
-
-> LICENSE 保持 GPL 官方原文不变，是为了让 GitHub 等平台能自动识别为 `GPL-3.0`；
-> 版权人和「或更高版本」的说明放在 NOTICE 里，两者配合才完整。
+- 许可证全文见仓库根目录 [`LICENSE`](LICENSE)。
+- 版权说明与「此前版本使用 GPL-3.0-or-later」的沿革见 [`NOTICE`](NOTICE)。
+- SPDX 标识：`MIT`。
